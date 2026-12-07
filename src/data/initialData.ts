@@ -99,6 +99,24 @@ export const INITIAL_ROADMAP_DATA: RoadMapDataset = {
       validationStatus: 'borrador',
       observations: 'Pendiente de definición de prioridad comercial y presupuesto específico.',
     },
+    {
+      id: 'proj-nord-3',
+      code: 'WGW-NORD3',
+      name: 'NORD III (Loyola)',
+      location: 'Loyola',
+      description:
+        'Desarrollo NORD III (Loyola). Actualmente cuenta con lista de precios Friends & Family. Objetivo tentativo de inicio de obra: fines de 2027. No cuenta con planos aprobados.',
+      commercialObjective:
+        'Comercialización con lista de precios Friends & Family vigente; metas comerciales sujetas a validación.',
+      priority: 'Media',
+      status: 'Comercialización activa',
+      isSpecialFocus: false,
+      launchWindow: 'Friends & Family (actual)',
+      constructionStartGoal: 'Fines de 2027 (tentativo)',
+      validationStatus: 'borrador',
+      observations:
+        'Cuenta con lista de precios Friends & Family. No cuenta con planos aprobados. Objetivo tentativo de comienzo de obra: fines de 2027.',
+    },
   ],
   areas: [
     {
@@ -1980,6 +1998,7 @@ export const INITIAL_ROADMAP_DATA: RoadMapDataset = {
     'proj-deco': { projectId: 'proj-deco', totalUnits: null, soldUnits: null, availableUnits: null, updatedAt: null },
     'proj-sm': { projectId: 'proj-sm', totalUnits: null, soldUnits: null, availableUnits: null, updatedAt: null },
     'proj-nord': { projectId: 'proj-nord', totalUnits: null, soldUnits: null, availableUnits: null, updatedAt: null },
+    'proj-nord-3': { projectId: 'proj-nord-3', totalUnits: null, soldUnits: null, availableUnits: null, updatedAt: null },
   },
   funnelStageProbabilities: {
     'Consulta activa': null,

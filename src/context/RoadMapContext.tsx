@@ -141,9 +141,16 @@ export type UpdateDecisionPatch = Partial<
   >
 >;
 
+export type CreateProjectInput = Omit<Project, 'id' | 'isSpecialFocus'> & {
+  isSpecialFocus?: boolean;
+};
+
 export type UpdateProjectPatch = Partial<
   Pick<
     Project,
+    | 'name'
+    | 'location'
+    | 'description'
     | 'status'
     | 'priority'
     | 'commercialObjective'
@@ -235,6 +242,7 @@ interface RoadMapContextValue {
     confirmedLead: string | null,
     validationStatus: Area['validationStatus']
   ) => Promise<void>;
+  createProject: (input: CreateProjectInput) => Promise<Project>;
   updateProject: (projectId: string, patch: UpdateProjectPatch) => Promise<void>;
   resetToInitialData: () => Promise<void>;
 }
@@ -392,6 +400,7 @@ export const RoadMapProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const pendingSavesRef = useRef<number>(0);
   const seedingInProgressRef = useRef<boolean>(false);
+  const ensuredCatalogProjectsRef = useRef<boolean>(false);
 
   const referenceDate = getReferenceDateISO();
 
@@ -584,6 +593,53 @@ export const RoadMapProvider: React.FC<{ children: React.ReactNode }> = ({ child
           }
         } else {
           setNeedsAdminSeed(false);
+          // Incorporar nuevos desarrollos de catálogo (ej. NORD III) en despliegues ya inicializados
+          if (userProfile.role === 'Administrador' && !ensuredCatalogProjectsRef.current) {
+            ensuredCatalogProjectsRef.current = true;
+            const nord3Seed = INITIAL_ROADMAP_DATA.projects.find((p) => p.id === 'proj-nord-3');
+            if (nord3Seed) {
+              const nord3Ref = doc(db, 'projects', nord3Seed.id);
+              const nord3Snap = await getDoc(nord3Ref);
+              if (!active) return;
+              if (!nord3Snap.exists()) {
+                const batch = writeBatch(db);
+                batch.set(nord3Ref, stripUndefined({ ...nord3Seed }));
+                const audit = createAuditEntryPayload(
+                  'project',
+                  nord3Seed.id,
+                  'PROJECT_CREATED',
+                  `Proyecto ${nord3Seed.code} (${nord3Seed.name}) incorporado al portafolio.`
+                );
+                batch.set(doc(db, 'audit_log', audit.id), stripUndefined({ ...audit }));
+                await batch.commit();
+
+                await runTransaction(db, async (tx) => {
+                  const metaRef = doc(db, 'roadmap_meta', 'main');
+                  const freshMeta = await tx.get(metaRef);
+                  if (!freshMeta.exists()) return;
+                  const metaData = freshMeta.data() as {
+                    projectInventory?: RoadMapDataset['projectInventory'];
+                  };
+                  const currentInventory = metaData.projectInventory ?? {};
+                  if (!currentInventory[nord3Seed.id]) {
+                    tx.update(metaRef, {
+                      projectInventory: {
+                        ...currentInventory,
+                        [nord3Seed.id]: {
+                          projectId: nord3Seed.id,
+                          totalUnits: null,
+                          soldUnits: null,
+                          availableUnits: null,
+                          updatedAt: null,
+                        },
+                      },
+                      updatedAt: serverTimestamp(),
+                    });
+                  }
+                });
+              }
+            }
+          }
         }
       } catch (error) {
         if (!active) return;
@@ -1918,10 +1974,115 @@ export const RoadMapProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   };
 
+  const createProject = async (input: CreateProjectInput): Promise<Project> => {
+    requireAdminPermission();
+    const cleanName = input.name.trim().slice(0, 160);
+    if (!cleanName) {
+      throw new Error('El nombre del proyecto es obligatorio.');
+    }
+
+    const rawCode = input.code.trim().toUpperCase().replace(/\s+/g, '-').slice(0, 40);
+    if (!rawCode) {
+      throw new Error('El código del proyecto es obligatorio.');
+    }
+
+    const slugBase = cleanName
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48);
+    const id = `proj-${slugBase || 'item'}-${Date.now().toString().slice(-4)}`.slice(0, 120);
+
+    const newProject: Project = {
+      id,
+      code: rawCode,
+      name: cleanName,
+      location: input.location && input.location.trim() !== '' ? input.location.trim().slice(0, 200) : null,
+      description: input.description.trim().slice(0, 2000),
+      commercialObjective:
+        input.commercialObjective && input.commercialObjective.trim() !== ''
+          ? input.commercialObjective.trim().slice(0, 500)
+          : null,
+      priority: input.priority,
+      status: input.status,
+      isSpecialFocus: Boolean(input.isSpecialFocus),
+      launchWindow:
+        input.launchWindow && input.launchWindow.trim() !== ''
+          ? input.launchWindow.trim().slice(0, 120)
+          : null,
+      constructionStartGoal:
+        input.constructionStartGoal && input.constructionStartGoal.trim() !== ''
+          ? input.constructionStartGoal.trim().slice(0, 120)
+          : null,
+      validationStatus: input.validationStatus,
+      observations: input.observations.trim().slice(0, 2000),
+    };
+
+    beginWrite();
+    try {
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'projects', newProject.id), stripUndefined({ ...newProject }));
+      const audit = createAuditEntryPayload(
+        'project',
+        newProject.id,
+        'PROJECT_CREATED',
+        `Proyecto ${newProject.code} (${newProject.name}) agregado al portafolio.`
+      );
+      batch.set(doc(db, 'audit_log', audit.id), stripUndefined({ ...audit }));
+      await batch.commit();
+
+      await runTransaction(db, async (tx) => {
+        const metaRef = doc(db, 'roadmap_meta', 'main');
+        const metaSnap = await tx.get(metaRef);
+        if (!metaSnap.exists()) return;
+        const metaData = metaSnap.data() as {
+          projectInventory?: RoadMapDataset['projectInventory'];
+        };
+        const currentInv = metaData.projectInventory ?? {};
+        tx.update(metaRef, {
+          projectInventory: {
+            ...currentInv,
+            [newProject.id]: {
+              projectId: newProject.id,
+              totalUnits: null,
+              soldUnits: null,
+              availableUnits: null,
+              updatedAt: null,
+            },
+          },
+          updatedAt: serverTimestamp(),
+        });
+      });
+
+      endWriteSuccess();
+      return newProject;
+    } catch (error) {
+      endWriteFailure('No se pudo crear el proyecto.');
+      handleFirestoreError(error, OperationType.WRITE, `projects/${newProject.id}`);
+    }
+  };
+
   const updateProject = async (projectId: string, patch: UpdateProjectPatch): Promise<void> => {
     requireAdminPermission();
     const current = dataset.projects.find((p) => p.id === projectId);
     if (!current) return;
+
+    const cleanName =
+      patch.name !== undefined && patch.name.trim() !== ''
+        ? patch.name.trim().slice(0, 160)
+        : current.name;
+
+    const rawLocation = patch.location !== undefined ? patch.location : current.location;
+    const cleanLocation =
+      rawLocation && rawLocation.trim() !== '' ? rawLocation.trim().slice(0, 200) : null;
+
+    const cleanDescription = (
+      patch.description !== undefined ? patch.description : current.description
+    )
+      .trim()
+      .slice(0, 2000);
 
     const rawObjective =
       patch.commercialObjective !== undefined
@@ -1951,9 +2112,9 @@ export const RoadMapProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const updatedProject: Project = {
       id: current.id,
       code: current.code,
-      name: current.name,
-      location: current.location,
-      description: current.description,
+      name: cleanName,
+      location: cleanLocation,
+      description: cleanDescription,
       commercialObjective: cleanObjective,
       priority: patch.priority ?? current.priority,
       status: patch.status ?? current.status,
@@ -1972,7 +2133,7 @@ export const RoadMapProvider: React.FC<{ children: React.ReactNode }> = ({ child
         'project',
         projectId,
         'PROJECT_UPDATED',
-        `Proyecto ${current.code} (${current.name}) actualizado.`
+        `Proyecto ${current.code} (${updatedProject.name}) actualizado.`
       );
       batch.set(doc(db, 'audit_log', audit.id), stripUndefined({ ...audit }));
       await batch.commit();
@@ -2048,6 +2209,7 @@ export const RoadMapProvider: React.FC<{ children: React.ReactNode }> = ({ child
         updateMilestone,
         updateDecision,
         updateAreaLead,
+        createProject,
         updateProject,
         resetToInitialData,
       }}

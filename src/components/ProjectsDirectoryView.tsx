@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, Building2, Calendar, FileCheck2, Flag, Pencil, Scale, X } from 'lucide-react';
+import { ArrowRight, Building2, Calendar, FileCheck2, Flag, Pencil, Plus, Scale, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useRoadMap } from '../context/RoadMapContext';
 import { PriorityLevel, Project, TaskStatus, ValidationStatus } from '../types/roadmap';
@@ -29,11 +29,17 @@ export const ProjectsDirectoryView: React.FC = () => {
     setSelectedTaskId,
     setActiveModule,
     updateTask,
+    createProject,
     updateProject,
     referenceDate,
   } = useRoadMap();
 
   const [editOpen, setEditOpen] = useState(false);
+  const [modalMode, setModalMode] = useState<'edit' | 'create'>('edit');
+  const [codeDraft, setCodeDraft] = useState('');
+  const [nameDraft, setNameDraft] = useState('');
+  const [locationDraft, setLocationDraft] = useState('');
+  const [descriptionDraft, setDescriptionDraft] = useState('');
   const [statusDraft, setStatusDraft] = useState<Project['status']>('En preparación');
   const [priorityDraft, setPriorityDraft] = useState<PriorityLevel>('Alta');
   const [objectiveDraft, setObjectiveDraft] = useState('');
@@ -76,8 +82,39 @@ export const ProjectsDirectoryView: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Selector de los 5 desarrollos */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+      {/* Selector de desarrollos */}
+      <div className="space-y-3">
+        {isAdmin && (
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-xs text-neutral-500">
+              {dataset.projects.length} desarrollos activos en cartera
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setModalMode('create');
+                setCodeDraft(`WGW-P${dataset.projects.length + 1}`);
+                setNameDraft('');
+                setLocationDraft('');
+                setDescriptionDraft('');
+                setStatusDraft('En preparación');
+                setPriorityDraft('Media');
+                setObjectiveDraft('');
+                setLaunchDraft('');
+                setConstructionDraft('');
+                setObservationsDraft('');
+                setValidationDraft('borrador');
+                setProjectError('');
+                setEditOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-neutral-900 hover:bg-neutral-800 text-white rounded-md"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Agregar proyecto</span>
+            </button>
+          </div>
+        )}
+        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
         {dataset.projects.map((proj) => {
           const stats = getProjectStats(proj.id);
           const isActive = proj.id === selectedProject.id;
@@ -115,7 +152,8 @@ export const ProjectsDirectoryView: React.FC = () => {
             </button>
           );
         })}
-      </section>
+        </section>
+      </div>
 
       {/* Ficha del proyecto seleccionado */}
       <section className="bg-white border border-neutral-200 rounded-lg p-6 space-y-6">
@@ -134,6 +172,11 @@ export const ProjectsDirectoryView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
+                    setModalMode('edit');
+                    setCodeDraft(selectedProject.code);
+                    setNameDraft(selectedProject.name);
+                    setLocationDraft(selectedProject.location ?? '');
+                    setDescriptionDraft(selectedProject.description);
                     setStatusDraft(selectedProject.status);
                     setPriorityDraft(selectedProject.priority);
                     setObjectiveDraft(selectedProject.commercialObjective ?? '');
@@ -184,6 +227,12 @@ export const ProjectsDirectoryView: React.FC = () => {
             <div className="text-neutral-800 mt-1 leading-relaxed">
               {selectedProject.commercialObjective ?? 'Pendiente de definición'}
             </div>
+            {selectedProject.launchWindow && (
+              <div className="text-[11px] text-neutral-600 mt-2 pt-2 border-t border-neutral-200">
+                <span className="text-neutral-500">Etapa / ventana:</span>{' '}
+                <span className="font-medium text-neutral-800">{selectedProject.launchWindow}</span>
+              </div>
+            )}
           </div>
           <div className="p-4 border border-neutral-200 rounded-md bg-neutral-50/70">
             <div className="text-neutral-500 font-medium">Estado general</div>
@@ -191,6 +240,14 @@ export const ProjectsDirectoryView: React.FC = () => {
             <div className="text-neutral-600 mt-1">
               {projectStats.blockedCount} bloqueada(s) · {projectStats.overdueCount} atrasada(s)
             </div>
+            {selectedProject.constructionStartGoal && (
+              <div className="text-[11px] text-neutral-600 mt-2 pt-2 border-t border-neutral-200">
+                <span className="text-neutral-500">Inicio de obra:</span>{' '}
+                <span className="font-medium text-neutral-800">
+                  {selectedProject.constructionStartGoal}
+                </span>
+              </div>
+            )}
           </div>
           <div className="p-4 border border-neutral-200 rounded-md bg-neutral-50/70">
             <div className="text-neutral-500 font-medium">Observaciones de validación</div>
@@ -454,12 +511,16 @@ export const ProjectsDirectoryView: React.FC = () => {
           aria-modal="true"
           aria-labelledby="project-edit-title"
         >
-          <div className="bg-white border border-neutral-200 rounded-lg max-w-xl w-full overflow-hidden">
+          <div className="bg-white border border-neutral-200 rounded-lg max-w-xl w-full max-h-[92vh] overflow-y-auto">
             <div className="px-5 py-4 border-b border-neutral-200 flex items-center justify-between">
               <div>
-                <div className="font-mono text-[11px] text-neutral-500">{selectedProject.code}</div>
+                <div className="font-mono text-[11px] text-neutral-500">
+                  {modalMode === 'create' ? 'Nuevo desarrollo' : selectedProject.code}
+                </div>
                 <h3 id="project-edit-title" className="font-display text-sm font-semibold text-neutral-900">
-                  Editar ficha de {selectedProject.name}
+                  {modalMode === 'create'
+                    ? 'Agregar proyecto al portafolio'
+                    : `Editar ficha de ${selectedProject.name}`}
                 </h3>
               </div>
               <button
@@ -476,17 +537,45 @@ export const ProjectsDirectoryView: React.FC = () => {
               onSubmit={async (e) => {
                 e.preventDefault();
                 setProjectError('');
+                if (!nameDraft.trim()) {
+                  setProjectError('El nombre del proyecto es obligatorio.');
+                  return;
+                }
+                if (modalMode === 'create' && !codeDraft.trim()) {
+                  setProjectError('El código del proyecto es obligatorio.');
+                  return;
+                }
                 setSavingProject(true);
                 try {
-                  await updateProject(selectedProject.id, {
-                    status: statusDraft,
-                    priority: priorityDraft,
-                    commercialObjective: objectiveDraft.trim() || null,
-                    launchWindow: launchDraft.trim() || null,
-                    constructionStartGoal: constructionDraft.trim() || null,
-                    observations: observationsDraft.trim(),
-                    validationStatus: validationDraft,
-                  });
+                  if (modalMode === 'create') {
+                    const created = await createProject({
+                      code: codeDraft.trim(),
+                      name: nameDraft.trim(),
+                      location: locationDraft.trim() || null,
+                      description: descriptionDraft.trim(),
+                      status: statusDraft,
+                      priority: priorityDraft,
+                      commercialObjective: objectiveDraft.trim() || null,
+                      launchWindow: launchDraft.trim() || null,
+                      constructionStartGoal: constructionDraft.trim() || null,
+                      observations: observationsDraft.trim(),
+                      validationStatus: validationDraft,
+                    });
+                    setSelectedProjectId(created.id);
+                  } else {
+                    await updateProject(selectedProject.id, {
+                      name: nameDraft.trim(),
+                      location: locationDraft.trim() || null,
+                      description: descriptionDraft.trim(),
+                      status: statusDraft,
+                      priority: priorityDraft,
+                      commercialObjective: objectiveDraft.trim() || null,
+                      launchWindow: launchDraft.trim() || null,
+                      constructionStartGoal: constructionDraft.trim() || null,
+                      observations: observationsDraft.trim(),
+                      validationStatus: validationDraft,
+                    });
+                  }
                   setEditOpen(false);
                 } catch (err) {
                   setProjectError(
@@ -503,6 +592,52 @@ export const ProjectsDirectoryView: React.FC = () => {
                   {projectError}
                 </div>
               )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {modalMode === 'create' && (
+                  <div>
+                    <label className="block font-medium text-neutral-700 mb-1">Código *</label>
+                    <input
+                      type="text"
+                      value={codeDraft}
+                      onChange={(e) => setCodeDraft(e.target.value)}
+                      placeholder="Ej. WGW-NORD3"
+                      className="w-full px-3 py-2 border border-neutral-200 rounded-md font-mono text-neutral-900"
+                    />
+                  </div>
+                )}
+                <div className={modalMode === 'create' ? 'sm:col-span-2' : 'sm:col-span-2'}>
+                  <label className="block font-medium text-neutral-700 mb-1">Nombre *</label>
+                  <input
+                    type="text"
+                    value={nameDraft}
+                    onChange={(e) => setNameDraft(e.target.value)}
+                    placeholder="Ej. NORD III (Loyola)"
+                    className="w-full px-3 py-2 border border-neutral-200 rounded-md text-neutral-900"
+                  />
+                </div>
+                <div className={modalMode === 'create' ? 'sm:col-span-3' : 'sm:col-span-1'}>
+                  <label className="block font-medium text-neutral-700 mb-1">Ubicación</label>
+                  <input
+                    type="text"
+                    value={locationDraft}
+                    onChange={(e) => setLocationDraft(e.target.value)}
+                    placeholder="Ej. Loyola"
+                    className="w-full px-3 py-2 border border-neutral-200 rounded-md text-neutral-900"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-medium text-neutral-700 mb-1">Descripción</label>
+                <textarea
+                  value={descriptionDraft}
+                  onChange={(e) => setDescriptionDraft(e.target.value)}
+                  rows={2}
+                  placeholder="Resumen ejecutivo, etapa actual, situación de planos u obra..."
+                  className="w-full px-3 py-2 border border-neutral-200 rounded-md text-neutral-900"
+                />
+              </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
