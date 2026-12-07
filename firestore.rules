@@ -1,0 +1,692 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Red de seguridad por defecto (deny-all)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Primitivas globales endurecidas
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isIsoDate(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isNullableIsoDate(val) {
+      return val == null || isIsoDate(val);
+    }
+
+    function isNullableString(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    function isNullableNonNegNumber(val) {
+      return val == null || ((val is int || val is float) && val >= 0);
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email == 'ventas@wgwdesarrollos.com';
+    }
+
+    function userDocPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function hasUserProfile() {
+      return isVerifiedUser() && exists(userDocPath(request.auth.uid));
+    }
+
+    function isEnabledProfile() {
+      return hasUserProfile() && get(userDocPath(request.auth.uid)).data.enabled == true;
+    }
+
+    function userRole() {
+      return get(userDocPath(request.auth.uid)).data.role;
+    }
+
+    function isAdmin() {
+      return (isEnabledProfile() && userRole() == 'Administrador')
+        || (isBootstrapAdmin() && !exists(userDocPath(request.auth.uid)));
+    }
+
+    function isCollaborator() {
+      return isEnabledProfile() && userRole() == 'Colaborador';
+    }
+
+    function isAuthorizedUser() {
+      return isEnabledProfile()
+        || (isBootstrapAdmin() && !exists(userDocPath(request.auth.uid)));
+    }
+
+    // 3. Blueprints de validación estricta por entidad
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'role', 'enabled', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'role', 'enabled', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == userId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['Administrador', 'Colaborador', 'Consulta']
+        && data.enabled is bool
+        && data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoadmapMeta(data) {
+      return data.keys().hasAll([
+          'title', 'periodLabel', 'periodStart', 'periodEnd', 'sourceDocument',
+          'stage', 'weights', 'projectInventory', 'funnelStageProbabilities', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'periodLabel', 'periodStart', 'periodEnd', 'sourceDocument',
+          'stage', 'weights', 'projectInventory', 'funnelStageProbabilities', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.periodLabel is string && data.periodLabel.size() >= 1 && data.periodLabel.size() <= 100
+        && isIsoDate(data.periodStart)
+        && isIsoDate(data.periodEnd)
+        && data.sourceDocument is string && data.sourceDocument.size() >= 1 && data.sourceDocument.size() <= 200
+        && (data.stage is int || data.stage is float)
+        && data.weights is map
+        && data.projectInventory is map
+        && data.funnelStageProbabilities is map
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProject(data, projectId) {
+      return data.keys().hasAll([
+          'id', 'code', 'name', 'location', 'description', 'commercialObjective',
+          'priority', 'status', 'isSpecialFocus', 'launchWindow', 'constructionStartGoal',
+          'validationStatus', 'observations'
+        ])
+        && data.keys().hasOnly([
+          'id', 'code', 'name', 'location', 'description', 'commercialObjective',
+          'priority', 'status', 'isSpecialFocus', 'launchWindow', 'constructionStartGoal',
+          'validationStatus', 'observations'
+        ])
+        && data.id == projectId
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 40
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && isNullableString(data.location, 200)
+        && data.description is string && data.description.size() <= 2000
+        && isNullableString(data.commercialObjective, 500)
+        && data.priority in ['Crítica', 'Alta', 'Media', 'Baja']
+        && data.status in ['En preparación', 'Comercialización activa', 'Pendiente de definición']
+        && data.isSpecialFocus is bool
+        && isNullableString(data.launchWindow, 120)
+        && isNullableString(data.constructionStartGoal, 120)
+        && data.validationStatus in ['validada', 'borrador']
+        && data.observations is string && data.observations.size() <= 2000;
+    }
+
+    function isValidArea(data, areaId) {
+      return data.keys().hasAll([
+          'id', 'name', 'shortName', 'description', 'responsibilities', 'confirmedLead', 'validationStatus'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'shortName', 'description', 'responsibilities', 'confirmedLead', 'validationStatus'
+        ])
+        && data.id == areaId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.shortName is string && data.shortName.size() >= 1 && data.shortName.size() <= 80
+        && data.description is string && data.description.size() <= 2000
+        && data.responsibilities is list && data.responsibilities.size() <= 30
+        && isNullableString(data.confirmedLead, 120)
+        && data.validationStatus in ['validada', 'borrador'];
+    }
+
+    function isValidWorkstream(data, wsId) {
+      return data.keys().hasAll(['id', 'number', 'name', 'description'])
+        && data.keys().hasOnly(['id', 'number', 'name', 'description'])
+        && data.id == wsId
+        && (data.number is int || data.number is float)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 180
+        && data.description is string && data.description.size() <= 2000;
+    }
+
+    function isValidTask(data, taskId) {
+      return data.keys().hasAll([
+          'id', 'code', 'title', 'description', 'workstreamId', 'projectId', 'areaId',
+          'executorResponsible', 'coordinatorResponsible', 'startDate', 'dueDate',
+          'completedDate', 'priority', 'status', 'progress', 'dependencies',
+          'expectedDeliverable', 'kpiCriteria', 'budgetCenterRef', 'comments',
+          'validationStatus', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'code', 'title', 'description', 'workstreamId', 'projectId', 'areaId',
+          'executorResponsible', 'coordinatorResponsible', 'startDate', 'dueDate',
+          'completedDate', 'priority', 'status', 'isBlocked', 'progress', 'dependencies',
+          'expectedDeliverable', 'kpiCriteria', 'budgetCenterRef', 'sohoTrack', 'comments',
+          'validationStatus', 'updatedAt', 'preCompletionStatus', 'preCompletionProgress',
+          'version', 'lastModifiedByUid', 'lastModifiedByName', 'lastModifiedByEmail', 'lastModifiedAt'
+        ])
+        && data.id == taskId
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 40
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
+        && data.description is string && data.description.size() <= 4000
+        && isValidId(data.workstreamId)
+        && (data.projectId == null || isValidId(data.projectId))
+        && isValidId(data.areaId)
+        && isNullableString(data.executorResponsible, 120)
+        && isNullableString(data.coordinatorResponsible, 120)
+        && isNullableIsoDate(data.startDate)
+        && isNullableIsoDate(data.dueDate)
+        && isNullableIsoDate(data.completedDate)
+        && data.priority in ['Crítica', 'Alta', 'Media', 'Baja']
+        && data.status in ['Pendiente', 'En proceso', 'Completada']
+        && (!('isBlocked' in data) || data.isBlocked is bool)
+        && (data.progress is int || data.progress is float) && data.progress >= 0 && data.progress <= 100
+        && data.dependencies is list && data.dependencies.size() <= 50
+        && data.expectedDeliverable is string && data.expectedDeliverable.size() <= 1000
+        && isNullableString(data.kpiCriteria, 500)
+        && (data.budgetCenterRef == null || data.budgetCenterRef in ['obra_soho', 'comercial_mkt'])
+        && (!('sohoTrack' in data) || data.sohoTrack == null || data.sohoTrack in ['comercial', 'obra'])
+        && data.comments is list && data.comments.size() <= 200
+        && data.validationStatus in ['validada', 'borrador']
+        && data.updatedAt is string && data.updatedAt.size() >= 10 && data.updatedAt.size() <= 32
+        && (!('preCompletionStatus' in data) || data.preCompletionStatus in ['Pendiente', 'En proceso', 'Completada'])
+        && (!('preCompletionProgress' in data) || ((data.preCompletionProgress is int || data.preCompletionProgress is float) && data.preCompletionProgress >= 0 && data.preCompletionProgress <= 100))
+        && (!('version' in data) || ((data.version is int || data.version is float) && data.version >= 1))
+        && (!('lastModifiedByUid' in data) || isNullableString(data.lastModifiedByUid, 128))
+        && (!('lastModifiedByName' in data) || isNullableString(data.lastModifiedByName, 120))
+        && (!('lastModifiedByEmail' in data) || isNullableString(data.lastModifiedByEmail, 160))
+        && (!('lastModifiedAt' in data) || isNullableString(data.lastModifiedAt, 64));
+    }
+
+    function isValidTaskHistoryEntry(data, taskId, entryId) {
+      return data.keys().hasAll([
+          'id', 'taskId', 'changedByUid', 'changedByName', 'changedByEmail',
+          'changedAt', 'field', 'fieldLabel', 'oldValue', 'newValue'
+        ])
+        && data.keys().hasOnly([
+          'id', 'taskId', 'changedByUid', 'changedByName', 'changedByEmail',
+          'changedAt', 'field', 'fieldLabel', 'oldValue', 'newValue'
+        ])
+        && data.id == entryId
+        && data.taskId == taskId
+        && data.changedByUid == request.auth.uid
+        && data.changedByName is string && data.changedByName.size() >= 1 && data.changedByName.size() <= 120
+        && data.changedByEmail is string && data.changedByEmail.size() >= 3 && data.changedByEmail.size() <= 160
+        && data.changedAt is string && data.changedAt.size() >= 10 && data.changedAt.size() <= 64
+        && data.field is string && data.field.size() >= 1 && data.field.size() <= 80
+        && data.fieldLabel is string && data.fieldLabel.size() >= 1 && data.fieldLabel.size() <= 120
+        && data.oldValue is string && data.oldValue.size() <= 1000
+        && data.newValue is string && data.newValue.size() <= 1000;
+    }
+
+    function isValidMilestone(data, milestoneId) {
+      return data.keys().hasAll([
+          'id', 'code', 'title', 'description', 'projectId', 'areaId', 'responsible',
+          'targetDate', 'targetDateLabel', 'relatedTaskIds', 'completionCriteria',
+          'status', 'evidence', 'comments', 'validationStatus'
+        ])
+        && data.keys().hasOnly([
+          'id', 'code', 'title', 'description', 'projectId', 'areaId', 'responsible',
+          'targetDate', 'targetDateLabel', 'relatedTaskIds', 'completionCriteria',
+          'status', 'evidence', 'comments', 'validationStatus'
+        ])
+        && data.id == milestoneId
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 40
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
+        && data.description is string && data.description.size() <= 2000
+        && (data.projectId == null || isValidId(data.projectId))
+        && (data.areaId == null || isValidId(data.areaId))
+        && isNullableString(data.responsible, 120)
+        && isNullableIsoDate(data.targetDate)
+        && data.targetDateLabel is string && data.targetDateLabel.size() <= 120
+        && data.relatedTaskIds is list && data.relatedTaskIds.size() <= 50
+        && data.completionCriteria is string && data.completionCriteria.size() <= 1000
+        && data.status in ['Pendiente', 'En curso', 'Cumplido']
+        && isNullableString(data.evidence, 1000)
+        && data.comments is string && data.comments.size() <= 2000
+        && data.validationStatus in ['validada', 'borrador'];
+    }
+
+    function isValidDecision(data, decisionId) {
+      return data.keys().hasAll([
+          'id', 'code', 'topic', 'description', 'projectId', 'areaId', 'raisedByAreaId',
+          'requiredDate', 'requiredDateLabel', 'status', 'scheduleImpact',
+          'dependentTaskIds', 'resolution', 'approvalDate', 'validationStatus'
+        ])
+        && data.keys().hasOnly([
+          'id', 'code', 'topic', 'description', 'projectId', 'areaId', 'raisedByAreaId',
+          'requiredDate', 'requiredDateLabel', 'status', 'scheduleImpact',
+          'dependentTaskIds', 'resolution', 'approvalDate', 'validationStatus'
+        ])
+        && data.id == decisionId
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 40
+        && data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 240
+        && data.description is string && data.description.size() <= 2000
+        && (data.projectId == null || isValidId(data.projectId))
+        && isValidId(data.areaId)
+        && isValidId(data.raisedByAreaId)
+        && isNullableIsoDate(data.requiredDate)
+        && data.requiredDateLabel is string && data.requiredDateLabel.size() <= 120
+        && data.status in ['Pendiente', 'En evaluación', 'Aprobada', 'Rechazada', 'Postergada']
+        && data.scheduleImpact is string && data.scheduleImpact.size() <= 1000
+        && data.dependentTaskIds is list && data.dependentTaskIds.size() <= 50
+        && isNullableString(data.resolution, 1000)
+        && isNullableIsoDate(data.approvalDate)
+        && data.validationStatus in ['validada', 'borrador'];
+    }
+
+    function isValidCommercialMetric(data, recordId) {
+      return data.keys().hasAll([
+          'id', 'date', 'projectId', 'areaId', 'sellerName', 'channel', 'portalName',
+          'campaignName', 'source', 'exposicion', 'visualizaciones', 'consultas',
+          'visitas', 'reuniones', 'ofertas', 'ventas', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'date', 'projectId', 'areaId', 'sellerName', 'channel', 'portalName',
+          'campaignName', 'source', 'exposicion', 'visualizaciones', 'consultas',
+          'visitas', 'reuniones', 'ofertas', 'ventas', 'notes', 'updatedAt'
+        ])
+        && data.id == recordId
+        && isIsoDate(data.date)
+        && isValidId(data.projectId)
+        && isValidId(data.areaId)
+        && isNullableString(data.sellerName, 120)
+        && data.channel in ['Portal inmobiliario', 'Pauta digital', 'Web / Orgánico', 'Inmobiliaria externa', 'Referido / Directo']
+        && isNullableString(data.portalName, 120)
+        && isNullableString(data.campaignName, 160)
+        && data.source in ['reporte_vendedor', 'portal_campana', 'crm_manual']
+        && isNullableNonNegNumber(data.exposicion)
+        && isNullableNonNegNumber(data.visualizaciones)
+        && isNullableNonNegNumber(data.consultas)
+        && isNullableNonNegNumber(data.visitas)
+        && isNullableNonNegNumber(data.reuniones)
+        && isNullableNonNegNumber(data.ofertas)
+        && isNullableNonNegNumber(data.ventas)
+        && (!('notes' in data) || isNullableString(data.notes, 1000))
+        && data.updatedAt is string && data.updatedAt.size() >= 10 && data.updatedAt.size() <= 32;
+    }
+
+    function isValidOpportunity(data, oppId) {
+      return data.keys().hasAll([
+          'id', 'code', 'title', 'projectId', 'areaId', 'sellerName', 'channel',
+          'portalName', 'campaignName', 'stage', 'offerStatus', 'unitCode',
+          'estimatedValue', 'currency', 'customProbability', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'code', 'title', 'projectId', 'areaId', 'sellerName', 'channel',
+          'portalName', 'campaignName', 'stage', 'offerStatus', 'unitCode',
+          'estimatedValue', 'currency', 'customProbability', 'createdAt', 'updatedAt', 'notes'
+        ])
+        && data.id == oppId
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 40
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && isValidId(data.projectId)
+        && isValidId(data.areaId)
+        && isNullableString(data.sellerName, 120)
+        && data.channel in ['Portal inmobiliario', 'Pauta digital', 'Web / Orgánico', 'Inmobiliaria externa', 'Referido / Directo']
+        && isNullableString(data.portalName, 120)
+        && isNullableString(data.campaignName, 160)
+        && data.stage in ['Consulta activa', 'En seguimiento', 'Visita realizada', 'Reunión realizada', 'Oferta recibida', 'Próxima a concretarse', 'Venta concretada']
+        && data.offerStatus in ['Sin oferta', 'En negociación', 'Aceptada', 'Rechazada']
+        && isNullableString(data.unitCode, 80)
+        && isNullableNonNegNumber(data.estimatedValue)
+        && data.currency in ['USD', 'ARS']
+        && (data.customProbability == null || ((data.customProbability is int || data.customProbability is float) && data.customProbability >= 0 && data.customProbability <= 100))
+        && data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 32
+        && data.updatedAt is string && data.updatedAt.size() >= 10 && data.updatedAt.size() <= 32
+        && (!('notes' in data) || isNullableString(data.notes, 1000));
+    }
+
+    function isValidDayChecklist(cl) {
+      return cl == null || (
+        cl is map
+        && cl.keys().hasAll([
+          'broker', 'signTime', 'signLocation', 'wgwResponsible',
+          'requiresCert', 'certResponsible', 'sealingWithWgw',
+          'checkedItems', 'observations', 'finalStatus', 'reviewDate'
+        ])
+        && cl.keys().hasOnly([
+          'broker', 'signTime', 'signLocation', 'wgwResponsible',
+          'requiresCert', 'certResponsible', 'sealingWithWgw',
+          'checkedItems', 'observations', 'finalStatus', 'reviewDate',
+          'updatedBy', 'updatedAt'
+        ])
+        && isNullableString(cl.broker, 120)
+        && isNullableString(cl.signTime, 40)
+        && isNullableString(cl.signLocation, 160)
+        && cl.wgwResponsible is string && cl.wgwResponsible.size() <= 120
+        && cl.requiresCert in ['', 'Sí', 'No']
+        && cl.certResponsible in ['', 'WGW', 'Cliente', 'Escribanía', 'Otro']
+        && cl.sealingWithWgw in ['', 'Sí', 'No']
+        && cl.checkedItems is map && cl.checkedItems.size() <= 60
+        && cl.observations is string && cl.observations.size() <= 2000
+        && cl.finalStatus in ['Pendiente', 'Completo']
+        && isNullableIsoDate(cl.reviewDate)
+        && (!('updatedBy' in cl) || isNullableString(cl.updatedBy, 120))
+        && (!('updatedAt' in cl) || isNullableString(cl.updatedAt, 64))
+      );
+    }
+
+    function isValidSignatureOperation(data, sigId) {
+      return data.keys().hasAll([
+          'id', 'code', 'projectId', 'unitCode', 'buyerName', 'operationType',
+          'commercialResponsible', 'opportunityId', 'pendingDocumentation',
+          'documentationStatus', 'plannedSignDate', 'actualSignDate',
+          'involvedResponsibles', 'observations', 'status', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'code', 'projectId', 'unitCode', 'buyerName', 'operationType',
+          'commercialResponsible', 'opportunityId', 'pendingDocumentation',
+          'documentationStatus', 'plannedSignDate', 'actualSignDate',
+          'involvedResponsibles', 'observations', 'status', 'dayChecklist', 'updatedAt'
+        ])
+        && data.id == sigId
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 40
+        && isValidId(data.projectId)
+        && data.unitCode is string && data.unitCode.size() >= 1 && data.unitCode.size() <= 80
+        && data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 160
+        && data.operationType in ['Reserva', 'Boleto de compraventa', 'Adhesión a fideicomiso', 'Cesión', 'Escritura', 'Otro']
+        && isNullableString(data.commercialResponsible, 120)
+        && (data.opportunityId == null || isValidId(data.opportunityId))
+        && data.pendingDocumentation is list && data.pendingDocumentation.size() <= 30
+        && data.documentationStatus in ['Pendiente', 'Incompleta', 'En revisión', 'Completa']
+        && isNullableIsoDate(data.plannedSignDate)
+        && isNullableIsoDate(data.actualSignDate)
+        && data.involvedResponsibles is list && data.involvedResponsibles.size() <= 30
+        && data.observations is string && data.observations.size() <= 2000
+        && data.status in ['Pendiente de documentación', 'En revisión', 'Lista para firmar', 'Firma coordinada', 'Firmada', 'Suspendida']
+        && (!('dayChecklist' in data) || isValidDayChecklist(data.dayChecklist))
+        && data.updatedAt is string && data.updatedAt.size() >= 10 && data.updatedAt.size() <= 32;
+    }
+
+    function isValidAuditLogEntry(data, logId) {
+      return data.keys().hasAll(['id', 'timestamp', 'entityType', 'entityId', 'action', 'summary'])
+        && data.keys().hasOnly([
+          'id', 'timestamp', 'entityType', 'entityId', 'action', 'summary',
+          'actorUid', 'actorName', 'actorEmail'
+        ])
+        && data.id == logId
+        && data.timestamp is string && data.timestamp.size() >= 10 && data.timestamp.size() <= 64
+        && data.entityType in ['task', 'milestone', 'decision', 'budget', 'project', 'signature', 'user', 'notification', 'commercial']
+        && data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 80
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500
+        && (!('actorUid' in data) || isNullableString(data.actorUid, 128))
+        && (!('actorName' in data) || isNullableString(data.actorName, 120))
+        && (!('actorEmail' in data) || isNullableString(data.actorEmail, 160));
+    }
+
+    function isValidNotificationConfig(data, configId) {
+      return data.keys().hasAll([
+          'id', 'enabled', 'recipientEmail', 'sendTime', 'timeZone',
+          'includeWeekends', 'updatedAt', 'updatedByUid'
+        ])
+        && data.keys().hasOnly([
+          'id', 'enabled', 'recipientEmail', 'sendTime', 'timeZone',
+          'includeWeekends', 'appUrl', 'updatedAt', 'updatedByUid'
+        ])
+        && data.id == configId
+        && data.enabled is bool
+        && data.recipientEmail is string && data.recipientEmail.size() >= 3 && data.recipientEmail.size() <= 160
+        && data.sendTime is string && data.sendTime.size() == 5 && data.sendTime.matches('^\\d{2}:\\d{2}$')
+        && data.timeZone is string && data.timeZone.size() >= 1 && data.timeZone.size() <= 80
+        && data.includeWeekends is bool
+        && (!('appUrl' in data) || isNullableString(data.appUrl, 300))
+        && data.updatedAt is timestamp
+        && data.updatedByUid == request.auth.uid;
+    }
+
+    function isValidNotificationLog(data, logId) {
+      return data.keys().hasAll([
+          'id', 'dateKey', 'sentAt', 'recipientEmail', 'mode', 'status',
+          'overdueCount', 'dueTodayCount', 'upcomingCount', 'subject'
+        ])
+        && data.keys().hasOnly([
+          'id', 'dateKey', 'sentAt', 'recipientEmail', 'mode', 'status',
+          'overdueCount', 'dueTodayCount', 'upcomingCount', 'subject', 'errorMessage'
+        ])
+        && data.id == logId
+        && isIsoDate(data.dateKey)
+        && data.sentAt is string && data.sentAt.size() >= 10 && data.sentAt.size() <= 64
+        && data.recipientEmail is string && data.recipientEmail.size() >= 3 && data.recipientEmail.size() <= 160
+        && data.mode in ['scheduled', 'manual_test']
+        && data.status in ['sent', 'error', 'skipped']
+        && (data.overdueCount is int || data.overdueCount is float) && data.overdueCount >= 0
+        && (data.dueTodayCount is int || data.dueTodayCount is float) && data.dueTodayCount >= 0
+        && (data.upcomingCount is int || data.upcomingCount is float) && data.upcomingCount >= 0
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 200
+        && (!('errorMessage' in data) || isNullableString(data.errorMessage, 1000));
+    }
+
+    // 4. Reglas por colección
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isVerifiedUser() && (userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isVerifiedUser()
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isBootstrapAdmin()
+            && userId == request.auth.uid
+            && incoming().role == 'Administrador'
+            && incoming().enabled == true
+            && incoming().createdByUid == request.auth.uid
+          )
+        );
+      allow update: if isValidId(userId)
+        && isAdmin()
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'enabled', 'email', 'updatedAt']);
+      allow delete: if isValidId(userId) && isAdmin() && userId != request.auth.uid;
+    }
+
+    match /roadmap_meta/{metaId} {
+      allow get: if isValidId(metaId) && metaId == 'main' && isAuthorizedUser();
+      allow list: if false;
+      allow create: if isValidId(metaId)
+        && metaId == 'main'
+        && isAdmin()
+        && isValidRoadmapMeta(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(metaId)
+        && metaId == 'main'
+        && isValidRoadmapMeta(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isCollaborator()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['projectInventory', 'funnelStageProbabilities', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId) && isAuthorizedUser();
+      allow list: if isAuthorizedUser();
+      allow create: if isValidId(projectId) && isAdmin() && isValidProject(incoming(), projectId);
+      allow update: if isValidId(projectId) && isAdmin() && isValidProject(incoming(), projectId) && incoming().id == existing().id;
+      allow delete: if isValidId(projectId) && isAdmin();
+    }
+
+    match /areas/{areaId} {
+      allow get: if isValidId(areaId) && isAuthorizedUser();
+      allow list: if isAuthorizedUser();
+      allow create: if isValidId(areaId) && isAdmin() && isValidArea(incoming(), areaId);
+      allow update: if isValidId(areaId) && isAdmin() && isValidArea(incoming(), areaId) && incoming().id == existing().id;
+      allow delete: if isValidId(areaId) && isAdmin();
+    }
+
+    match /workstreams/{workstreamId} {
+      allow get: if isValidId(workstreamId) && isAuthorizedUser();
+      allow list: if isAuthorizedUser();
+      allow create: if isValidId(workstreamId) && isAdmin() && isValidWorkstream(incoming(), workstreamId);
+      allow update: if isValidId(workstreamId) && isAdmin() && isValidWorkstream(incoming(), workstreamId) && incoming().id == existing().id;
+      allow delete: if isValidId(workstreamId) && isAdmin();
+    }
+
+    match /tasks/{taskId} {
+      allow get: if isValidId(taskId) && isAuthorizedUser();
+      allow list: if isAuthorizedUser();
+      allow create: if isValidId(taskId)
+        && (isAdmin() || isCollaborator())
+        && isValidTask(incoming(), taskId)
+        && exists(/databases/$(database)/documents/workstreams/$(incoming().workstreamId))
+        && exists(/databases/$(database)/documents/areas/$(incoming().areaId));
+      allow update: if isValidId(taskId)
+        && isValidTask(incoming(), taskId)
+        && incoming().id == existing().id
+        && incoming().code == existing().code
+        && (
+          isAdmin()
+          || (
+            isCollaborator()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'status', 'isBlocked', 'progress',
+              'completedDate', 'preCompletionStatus', 'preCompletionProgress',
+              'comments', 'expectedDeliverable', 'kpiCriteria',
+              'validationStatus', 'sohoTrack', 'updatedAt',
+              'version', 'lastModifiedByUid', 'lastModifiedByName', 'lastModifiedByEmail', 'lastModifiedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(taskId) && isAdmin();
+
+      match /history/{entryId} {
+        allow get: if isValidId(taskId) && isValidId(entryId) && isAuthorizedUser();
+        allow list: if isValidId(taskId) && isAuthorizedUser();
+        allow create: if isValidId(taskId)
+          && isValidId(entryId)
+          && (isAdmin() || isCollaborator())
+          && isValidTaskHistoryEntry(incoming(), taskId, entryId);
+        allow update, delete: if false;
+      }
+    }
+
+    match /milestones/{milestoneId} {
+      allow get: if isValidId(milestoneId) && isAuthorizedUser();
+      allow list: if isAuthorizedUser();
+      allow create: if isValidId(milestoneId) && isAdmin() && isValidMilestone(incoming(), milestoneId);
+      allow update: if isValidId(milestoneId) && isAdmin() && isValidMilestone(incoming(), milestoneId) && incoming().id == existing().id;
+      allow delete: if isValidId(milestoneId) && isAdmin();
+    }
+
+    match /decisions/{decisionId} {
+      allow get: if isValidId(decisionId) && isAuthorizedUser();
+      allow list: if isAuthorizedUser();
+      allow create: if isValidId(decisionId) && isAdmin() && isValidDecision(incoming(), decisionId);
+      allow update: if isValidId(decisionId) && isAdmin() && isValidDecision(incoming(), decisionId) && incoming().id == existing().id;
+      allow delete: if isValidId(decisionId) && isAdmin();
+    }
+
+    match /commercial_metrics/{recordId} {
+      allow get: if isValidId(recordId) && isAuthorizedUser();
+      allow list: if isAuthorizedUser();
+      allow create: if isValidId(recordId)
+        && (isAdmin() || isCollaborator())
+        && isValidCommercialMetric(incoming(), recordId)
+        && exists(/databases/$(database)/documents/projects/$(incoming().projectId));
+      allow update: if isValidId(recordId)
+        && (isAdmin() || isCollaborator())
+        && isValidCommercialMetric(incoming(), recordId)
+        && incoming().id == existing().id;
+      allow delete: if isValidId(recordId) && isAdmin();
+    }
+
+    match /opportunities/{opportunityId} {
+      allow get: if isValidId(opportunityId) && isAuthorizedUser();
+      allow list: if isAuthorizedUser();
+      allow create: if isValidId(opportunityId)
+        && (isAdmin() || isCollaborator())
+        && isValidOpportunity(incoming(), opportunityId)
+        && exists(/databases/$(database)/documents/projects/$(incoming().projectId));
+      allow update: if isValidId(opportunityId)
+        && (isAdmin() || isCollaborator())
+        && isValidOpportunity(incoming(), opportunityId)
+        && incoming().id == existing().id;
+      allow delete: if isValidId(opportunityId) && isAdmin();
+    }
+
+    match /signature_operations/{signatureId} {
+      allow get: if isValidId(signatureId) && isAuthorizedUser();
+      allow list: if isAuthorizedUser();
+      allow create: if isValidId(signatureId)
+        && (isAdmin() || isCollaborator())
+        && isValidSignatureOperation(incoming(), signatureId)
+        && exists(/databases/$(database)/documents/projects/$(incoming().projectId));
+      allow update: if isValidId(signatureId)
+        && (isAdmin() || isCollaborator())
+        && isValidSignatureOperation(incoming(), signatureId)
+        && incoming().id == existing().id
+        && (
+          isAdmin()
+          || (
+            isCollaborator()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'actualSignDate', 'documentationStatus',
+              'pendingDocumentation', 'observations', 'dayChecklist', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(signatureId) && isAdmin();
+    }
+
+    match /audit_log/{logId} {
+      allow get: if isValidId(logId) && isAuthorizedUser();
+      allow list: if isAuthorizedUser();
+      allow create: if isValidId(logId)
+        && (isAdmin() || isCollaborator())
+        && isValidAuditLogEntry(incoming(), logId);
+      allow update, delete: if false;
+    }
+
+    match /notification_config/{configId} {
+      allow get: if isValidId(configId) && configId == 'main' && isAdmin();
+      allow list: if false;
+      allow create, update: if isValidId(configId)
+        && configId == 'main'
+        && isAdmin()
+        && isValidNotificationConfig(incoming(), configId)
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /notification_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId)
+        && isAdmin()
+        && isValidNotificationLog(incoming(), logId);
+      allow update, delete: if false;
+    }
+  }
+}

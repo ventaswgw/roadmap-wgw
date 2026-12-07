@@ -1,0 +1,333 @@
+{
+  "entities": {
+    "UserAccessProfile": {
+      "title": "UserAccessProfile",
+      "description": "Autorización y rol RBAC de un usuario del Road Map WGW Desarrollos",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["Administrador", "Colaborador", "Consulta"] },
+        "enabled": { "type": "boolean" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "enabled", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "RoadmapMeta": {
+      "title": "RoadmapMeta",
+      "description": "Metadatos globales, ponderaciones, inventario y probabilidades del embudo",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "periodLabel": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "periodStart": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "periodEnd": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "sourceDocument": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "stage": { "type": "number" },
+        "weights": { "type": "object" },
+        "projectInventory": { "type": "object" },
+        "funnelStageProbabilities": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "periodLabel", "periodStart", "periodEnd", "sourceDocument", "stage", "weights", "projectInventory", "funnelStageProbabilities", "updatedAt"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Proyecto inmobiliario de WGW Desarrollos",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "priority": { "type": "string", "enum": ["Crítica", "Alta", "Media", "Baja"] },
+        "status": { "type": "string", "enum": ["En preparación", "Comercialización activa", "Pendiente de definición"] },
+        "isSpecialFocus": { "type": "boolean" },
+        "validationStatus": { "type": "string", "enum": ["validada", "borrador"] },
+        "observations": { "type": "string", "maxLength": 2000 }
+      },
+      "required": ["id", "code", "name", "description", "priority", "status", "isSpecialFocus", "validationStatus", "observations"]
+    },
+    "Area": {
+      "title": "Area",
+      "description": "Área funcional responsable dentro de WGW Desarrollos",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "shortName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "responsibilities": { "type": "array" },
+        "validationStatus": { "type": "string", "enum": ["validada", "borrador"] }
+      },
+      "required": ["id", "name", "shortName", "description", "responsibilities", "validationStatus"]
+    },
+    "Workstream": {
+      "title": "Workstream",
+      "description": "Frente de trabajo del Road Map",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "number": { "type": "number" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "description": { "type": "string", "maxLength": 2000 }
+      },
+      "required": ["id", "number", "name", "description"]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "Tarea operativa del Road Map WGW Desarrollos",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "description": { "type": "string", "maxLength": 4000 },
+        "workstreamId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "areaId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "priority": { "type": "string", "enum": ["Crítica", "Alta", "Media", "Baja"] },
+        "status": { "type": "string", "enum": ["Pendiente", "En proceso", "Completada"] },
+        "progress": { "type": "number" },
+        "dependencies": { "type": "array" },
+        "expectedDeliverable": { "type": "string", "maxLength": 1000 },
+        "comments": { "type": "array" },
+        "validationStatus": { "type": "string", "enum": ["validada", "borrador"] },
+        "updatedAt": { "type": "string", "minLength": 10, "maxLength": 32 },
+        "version": { "type": "number" },
+        "lastModifiedByUid": { "type": "string", "maxLength": 128 },
+        "lastModifiedByName": { "type": "string", "maxLength": 120 },
+        "lastModifiedByEmail": { "type": "string", "maxLength": 160 },
+        "lastModifiedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "code", "title", "description", "workstreamId", "areaId", "priority", "status", "progress", "dependencies", "expectedDeliverable", "comments", "validationStatus", "updatedAt"]
+    },
+    "TaskHistoryEntry": {
+      "title": "TaskHistoryEntry",
+      "description": "Registro inmutable de modificación por campo en una tarea",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "taskId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "changedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "changedByName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "changedByEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "changedAt": { "type": "string", "minLength": 10, "maxLength": 64 },
+        "field": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "fieldLabel": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "oldValue": { "type": "string", "maxLength": 1000 },
+        "newValue": { "type": "string", "maxLength": 1000 }
+      },
+      "required": ["id", "taskId", "changedByUid", "changedByName", "changedByEmail", "changedAt", "field", "fieldLabel", "oldValue", "newValue"]
+    },
+    "NotificationConfig": {
+      "title": "NotificationConfig",
+      "description": "Configuración de recordatorios diarios automáticos por email",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "enabled": { "type": "boolean" },
+        "recipientEmail": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "sendTime": { "type": "string", "minLength": 5, "maxLength": 5, "pattern": "^\\d{2}:\\d{2}$" },
+        "timeZone": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "includeWeekends": { "type": "boolean" },
+        "appUrl": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "enabled", "recipientEmail", "sendTime", "timeZone", "includeWeekends", "updatedAt", "updatedByUid"]
+    },
+    "NotificationLog": {
+      "title": "NotificationLog",
+      "description": "Registro de envíos y errores del sistema de recordatorios diarios",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "sentAt": { "type": "string", "minLength": 10, "maxLength": 64 },
+        "recipientEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "mode": { "type": "string", "enum": ["scheduled", "manual_test"] },
+        "status": { "type": "string", "enum": ["sent", "error", "skipped"] },
+        "overdueCount": { "type": "number" },
+        "dueTodayCount": { "type": "number" },
+        "upcomingCount": { "type": "number" },
+        "subject": { "type": "string", "maxLength": 200 },
+        "errorMessage": { "type": "string", "maxLength": 1000 }
+      },
+      "required": ["id", "dateKey", "sentAt", "recipientEmail", "mode", "status", "overdueCount", "dueTodayCount", "upcomingCount", "subject"]
+    },
+    "Milestone": {
+      "title": "Milestone",
+      "description": "Hito estratégico del ciclo",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "targetDateLabel": { "type": "string", "maxLength": 120 },
+        "relatedTaskIds": { "type": "array" },
+        "completionCriteria": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["Pendiente", "En curso", "Cumplido"] },
+        "comments": { "type": "string", "maxLength": 2000 },
+        "validationStatus": { "type": "string", "enum": ["validada", "borrador"] }
+      },
+      "required": ["id", "code", "title", "description", "targetDateLabel", "relatedTaskIds", "completionCriteria", "status", "comments", "validationStatus"]
+    },
+    "Decision": {
+      "title": "Decision",
+      "description": "Decisión pendiente o resuelta de Dirección",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "topic": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "areaId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "raisedByAreaId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "requiredDateLabel": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["Pendiente", "En evaluación", "Aprobada", "Rechazada", "Postergada"] },
+        "scheduleImpact": { "type": "string", "maxLength": 1000 },
+        "dependentTaskIds": { "type": "array" },
+        "validationStatus": { "type": "string", "enum": ["validada", "borrador"] }
+      },
+      "required": ["id", "code", "topic", "description", "areaId", "raisedByAreaId", "requiredDateLabel", "status", "scheduleImpact", "dependentTaskIds", "validationStatus"]
+    },
+    "CommercialMetricRecord": {
+      "title": "CommercialMetricRecord",
+      "description": "Registro de desempeño del embudo comercial por proyecto, canal y vendedor",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "areaId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channel": { "type": "string", "enum": ["Portal inmobiliario", "Pauta digital", "Web / Orgánico", "Inmobiliaria externa", "Referido / Directo"] },
+        "source": { "type": "string", "enum": ["reporte_vendedor", "portal_campana", "crm_manual"] },
+        "updatedAt": { "type": "string", "minLength": 10, "maxLength": 32 }
+      },
+      "required": ["id", "date", "projectId", "areaId", "channel", "source", "updatedAt"]
+    },
+    "CommercialOpportunity": {
+      "title": "CommercialOpportunity",
+      "description": "Oportunidad comercial activa en cartera",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "areaId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channel": { "type": "string", "enum": ["Portal inmobiliario", "Pauta digital", "Web / Orgánico", "Inmobiliaria externa", "Referido / Directo"] },
+        "stage": { "type": "string", "enum": ["Consulta activa", "En seguimiento", "Visita realizada", "Reunión realizada", "Oferta recibida", "Próxima a concretarse", "Venta concretada"] },
+        "offerStatus": { "type": "string", "enum": ["Sin oferta", "En negociación", "Aceptada", "Rechazada"] },
+        "currency": { "type": "string", "enum": ["USD", "ARS"] },
+        "createdAt": { "type": "string", "minLength": 10, "maxLength": 32 },
+        "updatedAt": { "type": "string", "minLength": 10, "maxLength": 32 }
+      },
+      "required": ["id", "code", "title", "projectId", "areaId", "channel", "stage", "offerStatus", "currency", "createdAt", "updatedAt"]
+    },
+    "SignatureOperation": {
+      "title": "SignatureOperation",
+      "description": "Operación de coordinación de firmas y formalización contractual",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "unitCode": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "buyerName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "operationType": { "type": "string", "enum": ["Reserva", "Boleto de compraventa", "Adhesión a fideicomiso", "Cesión", "Escritura", "Otro"] },
+        "pendingDocumentation": { "type": "array" },
+        "documentationStatus": { "type": "string", "enum": ["Pendiente", "Incompleta", "En revisión", "Completa"] },
+        "involvedResponsibles": { "type": "array" },
+        "observations": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["Pendiente de documentación", "En revisión", "Lista para firmar", "Firma coordinada", "Firmada", "Suspendida"] },
+        "dayChecklist": { "type": "object", "description": "Checklist previo a la firma (8 secciones, 50 ítems y aprobación final)" },
+        "updatedAt": { "type": "string", "minLength": 10, "maxLength": 32 }
+      },
+      "required": ["id", "code", "projectId", "unitCode", "buyerName", "operationType", "pendingDocumentation", "documentationStatus", "involvedResponsibles", "observations", "status", "updatedAt"]
+    },
+    "AuditLogEntry": {
+      "title": "AuditLogEntry",
+      "description": "Bitácora inmutable de movimientos operativos",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "timestamp": { "type": "string", "minLength": 10, "maxLength": 64 },
+        "entityType": { "type": "string", "enum": ["task", "milestone", "decision", "budget", "project", "signature", "user", "notification", "commercial"] },
+        "entityId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["id", "timestamp", "entityType", "entityId", "action", "summary"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccessProfile" },
+      "description": "Perfiles privados de acceso RBAC (Administrador, Colaborador, Consulta) y estado habilitado/deshabilitado."
+    },
+    "/roadmap_meta/{metaId}": {
+      "schema": { "$ref": "#/entities/RoadmapMeta" },
+      "description": "Documento principal de configuración y metadatos del Road Map (ID 'main')."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Proyectos inmobiliarios de WGW Desarrollos."
+    },
+    "/areas/{areaId}": {
+      "schema": { "$ref": "#/entities/Area" },
+      "description": "Áreas de trabajo de WGW Desarrollos."
+    },
+    "/workstreams/{workstreamId}": {
+      "schema": { "$ref": "#/entities/Workstream" },
+      "description": "Frentes de trabajo del Road Map."
+    },
+    "/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/Task" },
+      "description": "Tareas del Road Map con IDs originales conservados."
+    },
+    "/tasks/{taskId}/history/{entryId}": {
+      "schema": { "$ref": "#/entities/TaskHistoryEntry" },
+      "description": "Historial inmutable de modificaciones por campo en cada tarea."
+    },
+    "/milestones/{milestoneId}": {
+      "schema": { "$ref": "#/entities/Milestone" },
+      "description": "Hitos estratégicos del ciclo."
+    },
+    "/decisions/{decisionId}": {
+      "schema": { "$ref": "#/entities/Decision" },
+      "description": "Decisiones pendientes y resueltas de Dirección."
+    },
+    "/commercial_metrics/{recordId}": {
+      "schema": { "$ref": "#/entities/CommercialMetricRecord" },
+      "description": "Registros de exposición, visualizaciones, consultas, visitas, reuniones, ofertas y ventas."
+    },
+    "/opportunities/{opportunityId}": {
+      "schema": { "$ref": "#/entities/CommercialOpportunity" },
+      "description": "Oportunidades comerciales activas en seguimiento."
+    },
+    "/signature_operations/{signatureId}": {
+      "schema": { "$ref": "#/entities/SignatureOperation" },
+      "description": "Operaciones del módulo de Seguimiento de firmas."
+    },
+    "/audit_log/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLogEntry" },
+      "description": "Bitácora de auditoría del Road Map."
+    },
+    "/notification_config/{configId}": {
+      "schema": { "$ref": "#/entities/NotificationConfig" },
+      "description": "Configuración del resumen diario automático por correo electrónico."
+    },
+    "/notification_logs/{logId}": {
+      "schema": { "$ref": "#/entities/NotificationLog" },
+      "description": "Historial de envíos y errores de notificaciones por email."
+    }
+  }
+}
