@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Pencil, Scale, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useRoadMap } from '../context/RoadMapContext';
+import { formatToastError, isValidIsoDate, useToast } from '../context/ToastContext';
 import { Decision, DecisionStatus, ValidationStatus } from '../types/roadmap';
 import { formatShortDate } from '../utils/calculations';
 import { DecisionStatusText, ValidationTag } from './StatusText';
@@ -16,6 +17,7 @@ const DECISION_STATUSES: DecisionStatus[] = [
 
 export const DecisionsView: React.FC = () => {
   const { isAdmin } = useAuth();
+  const { showSuccess, showError } = useToast();
   const { dataset, referenceDate, setSelectedTaskId, setActiveModule, updateDecision } =
     useRoadMap();
 
@@ -27,7 +29,6 @@ export const DecisionsView: React.FC = () => {
   const [requiredDateLabel, setRequiredDateLabel] = useState('');
   const [validationStatus, setValidationStatus] = useState<ValidationStatus>('borrador');
   const [saving, setSaving] = useState(false);
-  const [formError, setFormError] = useState('');
 
   const projectMap = new Map(dataset.projects.map((p) => [p.id, p]));
   const areaMap = new Map(dataset.areas.map((a) => [a.id, a]));
@@ -41,14 +42,23 @@ export const DecisionsView: React.FC = () => {
     setRequiredDate(dec.requiredDate ?? '');
     setRequiredDateLabel(dec.requiredDateLabel ?? '');
     setValidationStatus(dec.validationStatus);
-    setFormError('');
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingDecision || !isAdmin) return;
+    if (!editingDecision) return;
+    if (!isAdmin) {
+      showError('No tenés permisos para realizar esta acción.');
+      return;
+    }
+    if (
+      (approvalDate.trim() && !isValidIsoDate(approvalDate)) ||
+      (requiredDate.trim() && !isValidIsoDate(requiredDate))
+    ) {
+      showError('Ingresá una fecha válida.');
+      return;
+    }
 
-    setFormError('');
     setSaving(true);
     try {
       await updateDecision(editingDecision.id, {
@@ -61,12 +71,9 @@ export const DecisionsView: React.FC = () => {
         validationStatus,
       });
       setEditingDecision(null);
+      showSuccess('Cambios guardados correctamente.');
     } catch (error) {
-      setFormError(
-        error instanceof Error
-          ? error.message
-          : 'No se pudieron guardar los cambios de la decisión.'
-      );
+      showError(formatToastError(error, 'No fue posible guardar los cambios.'));
     } finally {
       setSaving(false);
     }
@@ -167,17 +174,26 @@ export const DecisionsView: React.FC = () => {
                     {isAdmin ? (
                       <select
                         value={dec.status}
-                        onChange={(e) => {
+                        onChange={async (e) => {
+                          if (!isAdmin) {
+                            showError('No tenés permisos para realizar esta acción.');
+                            return;
+                          }
                           const nextStatus = e.target.value as DecisionStatus;
-                          void updateDecision(dec.id, {
-                            status: nextStatus,
-                            approvalDate:
-                              nextStatus === 'Aprobada'
-                                ? dec.approvalDate ?? referenceDate
-                                : nextStatus === 'Pendiente' || nextStatus === 'En evaluación'
-                                  ? null
-                                  : dec.approvalDate,
-                          });
+                          try {
+                            await updateDecision(dec.id, {
+                              status: nextStatus,
+                              approvalDate:
+                                nextStatus === 'Aprobada'
+                                  ? dec.approvalDate ?? referenceDate
+                                  : nextStatus === 'Pendiente' || nextStatus === 'En evaluación'
+                                    ? null
+                                    : dec.approvalDate,
+                            });
+                            showSuccess('Estado modificado correctamente.');
+                          } catch (err) {
+                            showError(formatToastError(err, 'No fue posible guardar los cambios.'));
+                          }
                         }}
                         aria-label={`Estado de decisión ${dec.code}`}
                         className="px-2 py-1 text-[11px] font-medium border border-neutral-200 rounded bg-white text-neutral-900"
@@ -237,17 +253,11 @@ export const DecisionsView: React.FC = () => {
               </button>
             </div>
 
-            <form onSubmit={handleSave} className="p-5 space-y-4 text-xs">
+            <form noValidate onSubmit={handleSave} className="p-5 space-y-4 text-xs">
               <div className="p-3 bg-neutral-50 border border-neutral-200 rounded text-neutral-800">
                 <div className="font-medium">{editingDecision.topic}</div>
                 <div className="text-[11px] text-neutral-500 mt-0.5">{editingDecision.description}</div>
               </div>
-
-              {formError && (
-                <div className="px-3 py-2 bg-red-50 border border-red-200 rounded text-red-700">
-                  {formError}
-                </div>
-              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>

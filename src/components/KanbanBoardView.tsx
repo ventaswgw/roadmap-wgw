@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { AlertTriangle, Check, Lock, Pencil, Plus } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useRoadMap } from '../context/RoadMapContext';
+import { formatToastError, useToast } from '../context/ToastContext';
 import { Task, TaskStatus } from '../types/roadmap';
 import {
   ALL_TASK_STATUSES,
@@ -30,6 +31,7 @@ export const KanbanBoardView: React.FC<KanbanBoardViewProps> = ({
     updateTask,
     setSelectedTaskId,
   } = useRoadMap();
+  const { showSuccess, showError } = useToast();
 
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
   const [dragOverColumn, setDragOverColumn] = useState<TaskStatus | null>(null);
@@ -40,12 +42,53 @@ export const KanbanBoardView: React.FC<KanbanBoardViewProps> = ({
   );
   const areaMap = useMemo(() => new Map(dataset.areas.map((a) => [a.id, a])), [dataset.areas]);
 
-  const handleDropOnColumn = (targetStatus: TaskStatus) => {
-    if (canEdit && draggedTaskId) {
-      void updateTask(draggedTaskId, { status: targetStatus });
+  const handleStatusUpdate = async (task: Task, targetStatus: TaskStatus) => {
+    if (task.status === targetStatus) return;
+    try {
+      await updateTask(task.id, { status: targetStatus });
+      showSuccess(
+        targetStatus === 'Completada'
+          ? 'Tarea marcada como completada.'
+          : 'Estado modificado correctamente.'
+      );
+    } catch (err) {
+      showError(formatToastError(err, 'No fue posible guardar la tarea.'));
     }
+  };
+
+  const handleToggleCompletion = async (task: Task) => {
+    const willComplete = task.status !== 'Completada';
+    try {
+      await toggleTaskCompletion(task.id);
+      showSuccess(willComplete ? 'Tarea marcada como completada.' : 'Estado modificado correctamente.');
+    } catch (err) {
+      showError(formatToastError(err, 'No fue posible guardar la tarea.'));
+    }
+  };
+
+  const handleToggleBlocked = async (task: Task) => {
+    const willBlock = !task.isBlocked;
+    try {
+      await toggleTaskBlocked(task.id);
+      showSuccess(willBlock ? 'Bloqueo registrado correctamente.' : 'Bloqueo quitado correctamente.');
+    } catch (err) {
+      showError(formatToastError(err, 'No fue posible guardar la tarea.'));
+    }
+  };
+
+  const handleDropOnColumn = (targetStatus: TaskStatus) => {
+    const taskId = draggedTaskId;
     setDraggedTaskId(null);
     setDragOverColumn(null);
+    if (!taskId) return;
+    if (!canEdit) {
+      showError('No tenés permisos para realizar esta acción.');
+      return;
+    }
+    const task = filteredTasks.find((t) => t.id === taskId);
+    if (task) {
+      void handleStatusUpdate(task, targetStatus);
+    }
   };
 
   return (
@@ -132,7 +175,7 @@ export const KanbanBoardView: React.FC<KanbanBoardViewProps> = ({
                             disabled={!canEdit}
                             aria-checked={isCompleted}
                             aria-label={`Marcar ${task.title}`}
-                            onClick={() => void toggleTaskCompletion(task.id)}
+                            onClick={() => void handleToggleCompletion(task)}
                             className={`mt-0.5 w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors disabled:opacity-60 ${
                               isCompleted
                                 ? 'bg-emerald-700 border-emerald-700 text-white'
@@ -216,7 +259,7 @@ export const KanbanBoardView: React.FC<KanbanBoardViewProps> = ({
                           value={task.status}
                           disabled={!canEdit}
                           onChange={(e) =>
-                            void updateTask(task.id, { status: e.target.value as TaskStatus })
+                            void handleStatusUpdate(task, e.target.value as TaskStatus)
                           }
                           aria-label={`Cambiar estado de ${task.title}`}
                           className="px-2 py-1 text-[11px] font-medium border border-neutral-200 rounded bg-neutral-50 text-neutral-800 disabled:opacity-60"
@@ -231,7 +274,7 @@ export const KanbanBoardView: React.FC<KanbanBoardViewProps> = ({
                         {canEdit && !isCompleted && (
                           <button
                             type="button"
-                            onClick={() => void toggleTaskBlocked(task.id)}
+                            onClick={() => void handleToggleBlocked(task)}
                             className={`px-2 py-1 text-[11px] rounded border transition-colors ${
                               task.isBlocked
                                 ? 'border-red-300 bg-red-50 text-red-700 font-medium'

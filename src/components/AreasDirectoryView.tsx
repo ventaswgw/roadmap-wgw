@@ -2,12 +2,14 @@ import React, { useEffect, useState } from 'react';
 import { ArrowRight, Check, Pencil, Users, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useRoadMap } from '../context/RoadMapContext';
+import { formatToastError, useToast } from '../context/ToastContext';
 import { TaskStatus, ValidationStatus } from '../types/roadmap';
 import { ALL_TASK_STATUSES, formatShortDate } from '../utils/calculations';
 import { PriorityText, ValidationTag } from './StatusText';
 
 export const AreasDirectoryView: React.FC = () => {
   const { canEdit, isAdmin } = useAuth();
+  const { showSuccess, showError } = useToast();
   const {
     dataset,
     selectedAreaId,
@@ -30,27 +32,26 @@ export const AreasDirectoryView: React.FC = () => {
   const [leadDraft, setLeadDraft] = useState(selectedArea.confirmedLead ?? '');
   const [valDraft, setValDraft] = useState<ValidationStatus>(selectedArea.validationStatus);
   const [savingLead, setSavingLead] = useState(false);
-  const [leadError, setLeadError] = useState('');
 
   useEffect(() => {
     setEditingLead(false);
     setLeadDraft(selectedArea.confirmedLead ?? '');
     setValDraft(selectedArea.validationStatus);
-    setLeadError('');
   }, [selectedArea.id, selectedArea.confirmedLead, selectedArea.validationStatus]);
 
   const handleSaveLead = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isAdmin) return;
+    if (!isAdmin) {
+      showError('No tenés permisos para realizar esta acción.');
+      return;
+    }
     setSavingLead(true);
-    setLeadError('');
     try {
       await updateAreaLead(selectedArea.id, leadDraft.trim() || null, valDraft);
       setEditingLead(false);
+      showSuccess('Cambios guardados correctamente.');
     } catch (error) {
-      setLeadError(
-        error instanceof Error ? error.message : 'No se pudo actualizar el titular del área.'
-      );
+      showError(formatToastError(error, 'No fue posible guardar los cambios.'));
     } finally {
       setSavingLead(false);
     }
@@ -134,12 +135,7 @@ export const AreasDirectoryView: React.FC = () => {
                 )}
               </div>
             ) : (
-              <form onSubmit={handleSaveLead} className="space-y-2 mb-2 text-xs">
-                {leadError && (
-                  <div className="px-2.5 py-1.5 bg-red-50 border border-red-200 rounded text-red-700">
-                    {leadError}
-                  </div>
-                )}
+              <form noValidate onSubmit={handleSaveLead} className="space-y-2 mb-2 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
                   <input
                     type="text"
@@ -290,9 +286,23 @@ export const AreasDirectoryView: React.FC = () => {
                         <select
                           value={t.status}
                           disabled={!canEdit}
-                          onChange={(e) =>
-                            void updateTask(t.id, { status: e.target.value as TaskStatus })
-                          }
+                          onChange={async (e) => {
+                            if (!canEdit) {
+                              showError('No tenés permisos para realizar esta acción.');
+                              return;
+                            }
+                            const nextStatus = e.target.value as TaskStatus;
+                            try {
+                              await updateTask(t.id, { status: nextStatus });
+                              showSuccess(
+                                nextStatus === 'Completada'
+                                  ? 'Tarea marcada como completada.'
+                                  : 'Estado modificado correctamente.'
+                              );
+                            } catch (err) {
+                              showError(formatToastError(err, 'No fue posible guardar la tarea.'));
+                            }
+                          }}
                           aria-label={`Estado de ${t.title}`}
                           className="px-2 py-1 text-[11px] font-medium border border-neutral-200 rounded bg-white text-neutral-800 disabled:opacity-60"
                         >

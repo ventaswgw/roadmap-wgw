@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, RotateCcw, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { ConcurrencyConflictError, useRoadMap } from '../context/RoadMapContext';
+import { formatToastError, isValidIsoDate, useToast } from '../context/ToastContext';
 import { PriorityLevel, Task, TaskStatus, ValidationStatus } from '../types/roadmap';
 import { ALL_TASK_STATUSES } from '../utils/calculations';
 
@@ -22,6 +23,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
 }) => {
   const { isAdmin, canEdit } = useAuth();
   const { dataset, createTask, updateTask, referenceDate } = useRoadMap();
+  const { showSuccess, showError } = useToast();
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -121,14 +123,29 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
   const restrictAdminFields = isEditing && !isAdmin;
 
   const persistForm = async (forceOverwrite: boolean) => {
-    if (!canEdit) return;
-    if (!title.trim()) {
-      setErrorMsg('El nombre de la tarea es obligatorio.');
+    if (!canEdit) {
+      showError('No tenés permisos para realizar esta acción.');
       return;
     }
-    if (!restrictAdminFields && startDate && dueDate && startDate > dueDate) {
-      setErrorMsg('La fecha de inicio no puede ser posterior a la fecha límite.');
+    if (!title.trim()) {
+      const msg = 'El campo Nombre de la tarea es obligatorio.';
+      setErrorMsg(msg);
+      showError(msg);
       return;
+    }
+    if (!restrictAdminFields) {
+      if ((startDate && !isValidIsoDate(startDate)) || (dueDate && !isValidIsoDate(dueDate))) {
+        const msg = 'Ingresá una fecha válida.';
+        setErrorMsg(msg);
+        showError(msg);
+        return;
+      }
+      if (startDate && dueDate && startDate > dueDate) {
+        const msg = 'La fecha de inicio no puede ser posterior a la fecha límite.';
+        setErrorMsg(msg);
+        showError(msg);
+        return;
+      }
     }
 
     const resolvedProjectId = projectId === 'GENERAL' ? null : projectId;
@@ -166,6 +183,11 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
           expectedVersion: baseVersion,
           forceOverwrite,
         });
+        showSuccess(
+          status === 'Completada' && editingTask.status !== 'Completada'
+            ? 'Tarea marcada como completada.'
+            : 'Tarea actualizada correctamente.'
+        );
       } else {
         await createTask({
           title,
@@ -186,6 +208,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
           validationStatus,
           sohoTrack: resolvedTrack,
         });
+        showSuccess('Tarea creada correctamente.');
       }
 
       onClose();
@@ -195,10 +218,11 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
           message: `Conflicto de edición simultánea: ${err.conflict.modifiedByName ?? 'otro usuario'} guardó la versión ${err.conflict.actualVersion} antes que vos.`,
           latestVersion: err.conflict.actualVersion,
         });
+        showError('Otro usuario actualizó esta tarea antes que vos.');
       } else {
-        setErrorMsg(
-          err instanceof Error ? err.message : 'No se pudieron guardar los cambios en la nube.'
-        );
+        const friendly = formatToastError(err, 'No fue posible guardar la tarea.');
+        setErrorMsg(friendly);
+        showError(friendly);
       }
     } finally {
       setSaving(false);
@@ -237,7 +261,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-4 text-xs">
+        <form onSubmit={handleSubmit} noValidate className="p-6 overflow-y-auto space-y-4 text-xs">
           {errorMsg && (
             <div className="p-3 border border-red-200 bg-red-50 text-red-800 rounded-md">
               {errorMsg}

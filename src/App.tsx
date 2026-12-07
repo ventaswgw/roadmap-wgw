@@ -23,6 +23,7 @@ import { TopBar } from './components/TopBar';
 import { UpcomingStageView } from './components/UpcomingStageView';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { RoadMapProvider, useRoadMap } from './context/RoadMapContext';
+import { ToastProvider } from './context/ToastContext';
 
 const MainShell: React.FC = () => {
   const { activeModule, needsAdminSeed, syncError, clearSyncError, retrySync } = useRoadMap();
@@ -119,9 +120,11 @@ const AuthGate: React.FC = () => {
 export default function App() {
   return (
     <ErrorBoundary>
-      <AuthProvider>
-        <AuthGate />
-      </AuthProvider>
+      <ToastProvider>
+        <AuthProvider>
+          <AuthGate />
+        </AuthProvider>
+      </ToastProvider>
     </ErrorBoundary>
   );
 }

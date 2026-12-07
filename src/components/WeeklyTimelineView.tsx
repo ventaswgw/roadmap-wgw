@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useRoadMap } from '../context/RoadMapContext';
+import { formatToastError, isValidIsoDate, useToast } from '../context/ToastContext';
 import { PriorityLevel, Task, TaskStatus, WeekBucket } from '../types/roadmap';
 import {
   ALL_TASK_STATUSES,
@@ -50,6 +51,7 @@ export const WeeklyTimelineView: React.FC<WeeklyTimelineViewProps> = ({
     rescheduleTaskToWeek,
     setSelectedTaskId,
   } = useRoadMap();
+  const { showSuccess, showError } = useToast();
 
   const defaultExpanded = useMemo(() => {
     const initial: Record<string, boolean> = {};
@@ -63,7 +65,6 @@ export const WeeklyTimelineView: React.FC<WeeklyTimelineViewProps> = ({
   const [expandedWeeks, setExpandedWeeks] = useState<Record<string, boolean>>(defaultExpanded);
   const [editingResponsibleId, setEditingResponsibleId] = useState<string | null>(null);
   const [responsibleDraft, setResponsibleDraft] = useState('');
-  const [moveNotice, setMoveNotice] = useState<string | null>(null);
   const [taskToDelete, setTaskToDelete] = useState<Task | null>(null);
   const [deletingTask, setDeletingTask] = useState(false);
 
@@ -135,15 +136,69 @@ export const WeeklyTimelineView: React.FC<WeeklyTimelineViewProps> = ({
     setExpandedWeeks(next);
   };
 
-  const handleReschedule = (task: Task, targetWeekId: string) => {
-    rescheduleTaskToWeek(task.id, targetWeekId);
-    setExpandedWeeks((prev) => ({ ...prev, [targetWeekId]: true }));
-    const destLabel =
-      targetWeekId === 'unscheduled'
-        ? 'Sin fecha límite'
-        : cycleWeeks.find((w) => w.id === targetWeekId)?.label ?? targetWeekId;
-    setMoveNotice(`${task.code} reprogramada a ${destLabel}.`);
-    window.setTimeout(() => setMoveNotice(null), 3500);
+  const handleToggleCompletion = async (task: Task) => {
+    try {
+      const willComplete = task.status !== 'Completada';
+      await toggleTaskCompletion(task.id);
+      showSuccess(willComplete ? 'Tarea marcada como completada.' : 'Estado modificado correctamente.');
+    } catch (err) {
+      showError(formatToastError(err, 'No fue posible guardar la tarea.'));
+    }
+  };
+
+  const handleToggleBlocked = async (task: Task) => {
+    try {
+      const willBlock = !task.isBlocked;
+      await toggleTaskBlocked(task.id);
+      showSuccess(willBlock ? 'Bloqueo registrado correctamente.' : 'Bloqueo quitado correctamente.');
+    } catch (err) {
+      showError(formatToastError(err, 'No fue posible guardar la tarea.'));
+    }
+  };
+
+  const handleDueDateChange = async (task: Task, rawDate: string) => {
+    if (rawDate && !isValidIsoDate(rawDate)) {
+      showError('Ingresá una fecha válida.');
+      return;
+    }
+    try {
+      await updateTask(task.id, { dueDate: rawDate || null });
+      showSuccess('Fecha modificada correctamente.');
+    } catch (err) {
+      showError(formatToastError(err, 'No fue posible guardar la tarea.'));
+    }
+  };
+
+  const handleStatusChange = async (task: Task, nextStatus: TaskStatus) => {
+    try {
+      await updateTask(task.id, { status: nextStatus });
+      showSuccess(
+        nextStatus === 'Completada'
+          ? 'Tarea marcada como completada.'
+          : 'Estado modificado correctamente.'
+      );
+    } catch (err) {
+      showError(formatToastError(err, 'No fue posible guardar la tarea.'));
+    }
+  };
+
+  const handlePriorityChange = async (task: Task, nextPriority: PriorityLevel) => {
+    try {
+      await updateTask(task.id, { priority: nextPriority });
+      showSuccess('Tarea actualizada correctamente.');
+    } catch (err) {
+      showError(formatToastError(err, 'No fue posible guardar la tarea.'));
+    }
+  };
+
+  const handleReschedule = async (task: Task, targetWeekId: string) => {
+    try {
+      await rescheduleTaskToWeek(task.id, targetWeekId);
+      setExpandedWeeks((prev) => ({ ...prev, [targetWeekId]: true }));
+      showSuccess('Fecha modificada correctamente.');
+    } catch (err) {
+      showError(formatToastError(err, 'No fue posible guardar la tarea.'));
+    }
   };
 
   const startEditingResponsible = (task: Task) => {
@@ -151,11 +206,18 @@ export const WeeklyTimelineView: React.FC<WeeklyTimelineViewProps> = ({
     setResponsibleDraft(task.executorResponsible ?? '');
   };
 
-  const commitResponsible = (taskId: string) => {
-    updateTask(taskId, {
-      executorResponsible: responsibleDraft.trim() || null,
-    });
+  const commitResponsible = async (task: Task) => {
+    const nextResponsible = responsibleDraft.trim() || null;
     setEditingResponsibleId(null);
+    if ((task.executorResponsible ?? null) === nextResponsible) return;
+    try {
+      await updateTask(task.id, {
+        executorResponsible: nextResponsible,
+      });
+      showSuccess('Responsable asignado correctamente.');
+    } catch (err) {
+      showError(formatToastError(err, 'No fue posible guardar la tarea.'));
+    }
   };
 
   const renderTaskRow = (task: Task, currentWeekId: string) => {
@@ -188,7 +250,7 @@ export const WeeklyTimelineView: React.FC<WeeklyTimelineViewProps> = ({
                   ? `Desmarcar ${task.title} como completada`
                   : `Marcar ${task.title} como completada`
               }
-              onClick={() => void toggleTaskCompletion(task.id)}
+              onClick={() => void handleToggleCompletion(task)}
               className={`mt-0.5 w-5 h-5 rounded border flex items-center justify-center shrink-0 transition-colors focus-visible:outline-2 focus-visible:outline-slate-900 disabled:opacity-60 disabled:cursor-not-allowed ${
                 isCompleted
                   ? 'bg-emerald-700 border-emerald-700 text-white'
@@ -255,10 +317,10 @@ export const WeeklyTimelineView: React.FC<WeeklyTimelineViewProps> = ({
                   value={responsibleDraft}
                   onChange={(e) => setResponsibleDraft(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') commitResponsible(task.id);
+                    if (e.key === 'Enter') void commitResponsible(task);
                     if (e.key === 'Escape') setEditingResponsibleId(null);
                   }}
-                  onBlur={() => commitResponsible(task.id)}
+                  onBlur={() => void commitResponsible(task)}
                   autoFocus
                   placeholder="Nombre o vacío = pendiente"
                   className="w-36 px-2 py-1 text-[11px] border border-neutral-300 rounded bg-white text-neutral-900"
@@ -289,7 +351,7 @@ export const WeeklyTimelineView: React.FC<WeeklyTimelineViewProps> = ({
               type="date"
               value={task.dueDate ?? ''}
               disabled={!isAdmin}
-              onChange={(e) => void updateTask(task.id, { dueDate: e.target.value || null })}
+              onChange={(e) => void handleDueDateChange(task, e.target.value)}
               aria-label={`Fecha límite de ${task.title}`}
               className={`px-2 py-1 text-[11px] font-mono tabular-nums border rounded bg-white disabled:bg-neutral-50 disabled:text-neutral-500 ${
                 tEval.isOverdue
@@ -303,7 +365,7 @@ export const WeeklyTimelineView: React.FC<WeeklyTimelineViewProps> = ({
               value={task.status}
               disabled={!canEdit}
               onChange={(e) =>
-                void updateTask(task.id, { status: e.target.value as TaskStatus })
+                void handleStatusChange(task, e.target.value as TaskStatus)
               }
               aria-label={`Estado de ${task.title}`}
               className={`px-2 py-1 text-[11px] font-medium border border-neutral-200 rounded bg-white disabled:opacity-60 ${
@@ -325,7 +387,7 @@ export const WeeklyTimelineView: React.FC<WeeklyTimelineViewProps> = ({
               value={task.priority}
               disabled={!isAdmin}
               onChange={(e) =>
-                void updateTask(task.id, { priority: e.target.value as PriorityLevel })
+                void handlePriorityChange(task, e.target.value as PriorityLevel)
               }
               aria-label={`Prioridad de ${task.title}`}
               className={`px-2 py-1 text-[11px] border border-neutral-200 rounded bg-white disabled:bg-neutral-50 disabled:opacity-70 ${
@@ -345,7 +407,7 @@ export const WeeklyTimelineView: React.FC<WeeklyTimelineViewProps> = ({
             {isAdmin && (
               <select
                 value={currentWeekId}
-                onChange={(e) => handleReschedule(task, e.target.value)}
+                onChange={(e) => void handleReschedule(task, e.target.value)}
                 aria-label={`Reprogramar ${task.title} a otra semana`}
                 title="Reprogramar a otra semana"
                 className="px-2 py-1 text-[11px] border border-neutral-200 rounded bg-neutral-50 text-neutral-700 hover:border-neutral-400 max-w-[140px]"
@@ -364,7 +426,7 @@ export const WeeklyTimelineView: React.FC<WeeklyTimelineViewProps> = ({
             {canEdit && !isCompleted && (
               <button
                 type="button"
-                onClick={() => void toggleTaskBlocked(task.id)}
+                onClick={() => void handleToggleBlocked(task)}
                 title={task.isBlocked ? 'Quitar marca de bloqueo' : 'Marcar bloqueo activo'}
                 aria-label={task.isBlocked ? `Destrabar ${task.title}` : `Bloquear ${task.title}`}
                 className={`p-1.5 rounded border ${
@@ -419,9 +481,6 @@ export const WeeklyTimelineView: React.FC<WeeklyTimelineViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {moveNotice && (
-            <span className="text-xs font-medium text-emerald-700 mr-2">{moveNotice}</span>
-          )}
           <button
             type="button"
             onClick={expandAll}
@@ -674,6 +733,9 @@ export const WeeklyTimelineView: React.FC<WeeklyTimelineViewProps> = ({
           try {
             await deleteTask(taskToDelete.id);
             setTaskToDelete(null);
+            showSuccess('Tarea eliminada correctamente.');
+          } catch (err) {
+            showError(formatToastError(err, 'No fue posible eliminar la tarea.'));
           } finally {
             setDeletingTask(false);
           }

@@ -21,6 +21,7 @@ import {
 import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
 import { useAuth } from '../context/AuthContext';
 import { useRoadMap } from '../context/RoadMapContext';
+import { formatToastError, useToast } from '../context/ToastContext';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { PriorityLevel, Task, TaskHistoryEntry, TaskStatus, WeekBucket } from '../types/roadmap';
 import {
@@ -60,6 +61,7 @@ export const TasksExplorerView: React.FC = () => {
     rescheduleTaskToWeek,
     addTaskComment,
   } = useRoadMap();
+  const { showSuccess, showError } = useToast();
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
@@ -211,11 +213,71 @@ export const TasksExplorerView: React.FC = () => {
     setFormOpen(true);
   };
 
-  const handleAddComment = (e: React.FormEvent) => {
+  const handleToggleCompletion = async (task: Task) => {
+    const willComplete = task.status !== 'Completada';
+    try {
+      await toggleTaskCompletion(task.id);
+      showSuccess(willComplete ? 'Tarea marcada como completada.' : 'Estado modificado correctamente.');
+    } catch (err) {
+      showError(formatToastError(err, 'No fue posible guardar la tarea.'));
+    }
+  };
+
+  const handleToggleBlocked = async (task: Task) => {
+    const willBlock = !task.isBlocked;
+    try {
+      await toggleTaskBlocked(task.id);
+      showSuccess(willBlock ? 'Bloqueo registrado correctamente.' : 'Bloqueo quitado correctamente.');
+    } catch (err) {
+      showError(formatToastError(err, 'No fue posible guardar la tarea.'));
+    }
+  };
+
+  const handleStatusChange = async (task: Task, nextStatus: TaskStatus) => {
+    try {
+      await updateTask(task.id, { status: nextStatus });
+      showSuccess(
+        nextStatus === 'Completada'
+          ? 'Tarea marcada como completada.'
+          : 'Estado modificado correctamente.'
+      );
+    } catch (err) {
+      showError(formatToastError(err, 'No fue posible guardar la tarea.'));
+    }
+  };
+
+  const handlePriorityChange = async (task: Task, nextPriority: PriorityLevel) => {
+    try {
+      await updateTask(task.id, { priority: nextPriority });
+      showSuccess('Tarea actualizada correctamente.');
+    } catch (err) {
+      showError(formatToastError(err, 'No fue posible guardar la tarea.'));
+    }
+  };
+
+  const handleReschedule = async (task: Task, weekId: string) => {
+    try {
+      await rescheduleTaskToWeek(task.id, weekId);
+      showSuccess('Fecha modificada correctamente.');
+    } catch (err) {
+      showError(formatToastError(err, 'No fue posible guardar la tarea.'));
+    }
+  };
+
+  const handleAddComment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedTask || !commentText.trim()) return;
-    addTaskComment(selectedTask.id, commentAuthor, commentText);
-    setCommentText('');
+    if (!selectedTask) return;
+    if (!commentText.trim()) {
+      showError('El campo Comentario es obligatorio.');
+      return;
+    }
+    try {
+      await addTaskComment(selectedTask.id, commentAuthor, commentText);
+      setCommentText('');
+      showSuccess('Comentario agregado correctamente.');
+    } catch (err) {
+      showError(formatToastError(err, 'No fue posible guardar el comentario.'));
+    }
   };
 
   return (
@@ -536,7 +598,7 @@ export const TasksExplorerView: React.FC = () => {
                             disabled={!canEdit}
                             aria-checked={isCompleted}
                             aria-label={`Marcar ${task.title}`}
-                            onClick={() => void toggleTaskCompletion(task.id)}
+                            onClick={() => void handleToggleCompletion(task)}
                             className={`w-4 h-4 rounded border flex items-center justify-center transition-colors disabled:opacity-60 ${
                               isCompleted
                                 ? 'bg-emerald-700 border-emerald-700 text-white'
@@ -598,7 +660,7 @@ export const TasksExplorerView: React.FC = () => {
                             value={task.status}
                             disabled={!canEdit}
                             onChange={(e) =>
-                              void updateTask(task.id, { status: e.target.value as TaskStatus })
+                              void handleStatusChange(task, e.target.value as TaskStatus)
                             }
                             aria-label={`Estado de ${task.title}`}
                             className={`px-2 py-1 text-[11px] font-medium border border-neutral-200 rounded bg-white disabled:opacity-60 ${
@@ -621,7 +683,7 @@ export const TasksExplorerView: React.FC = () => {
                             value={task.priority}
                             disabled={!isAdmin}
                             onChange={(e) =>
-                              void updateTask(task.id, { priority: e.target.value as PriorityLevel })
+                              void handlePriorityChange(task, e.target.value as PriorityLevel)
                             }
                             aria-label={`Prioridad de ${task.title}`}
                             className="px-2 py-1 text-[11px] border border-neutral-200 rounded bg-white text-neutral-800 disabled:bg-neutral-50 disabled:opacity-70"
@@ -637,7 +699,7 @@ export const TasksExplorerView: React.FC = () => {
                             {canEdit && !isCompleted && (
                               <button
                                 type="button"
-                                onClick={() => void toggleTaskBlocked(task.id)}
+                                onClick={() => void handleToggleBlocked(task)}
                                 className={`p-1 rounded ${
                                   task.isBlocked
                                     ? 'text-red-700 bg-red-50'
@@ -826,7 +888,7 @@ export const TasksExplorerView: React.FC = () => {
                 <button
                   type="button"
                   disabled={!canEdit}
-                  onClick={() => void toggleTaskCompletion(selectedTask.id)}
+                  onClick={() => void handleToggleCompletion(selectedTask)}
                   className="inline-flex items-center gap-2 font-medium text-neutral-900 disabled:opacity-60"
                 >
                   <span
@@ -852,7 +914,7 @@ export const TasksExplorerView: React.FC = () => {
                     value={selectedTask.status}
                     disabled={!canEdit}
                     onChange={(e) =>
-                      void updateTask(selectedTask.id, { status: e.target.value as TaskStatus })
+                      void handleStatusChange(selectedTask, e.target.value as TaskStatus)
                     }
                     className="px-2 py-1 text-[11px] font-medium border border-neutral-200 rounded bg-white text-neutral-800 disabled:opacity-60"
                   >
@@ -866,7 +928,7 @@ export const TasksExplorerView: React.FC = () => {
                   {isAdmin && (
                     <select
                       value={findWeekIdForDate(selectedTask.dueDate, cycleWeeks)}
-                      onChange={(e) => void rescheduleTaskToWeek(selectedTask.id, e.target.value)}
+                      onChange={(e) => void handleReschedule(selectedTask, e.target.value)}
                       className="px-2 py-1 text-[11px] border border-neutral-200 rounded bg-white text-neutral-800"
                     >
                       {cycleWeeks.map((w) => (
@@ -1030,7 +1092,7 @@ export const TasksExplorerView: React.FC = () => {
                 </div>
 
                 {canEdit && (
-                  <form onSubmit={handleAddComment} className="space-y-2">
+                  <form onSubmit={(e) => void handleAddComment(e)} noValidate className="space-y-2">
                     <div className="flex gap-2">
                       <input
                         type="text"
@@ -1122,6 +1184,9 @@ export const TasksExplorerView: React.FC = () => {
           try {
             await deleteTask(taskToDelete.id);
             setTaskToDelete(null);
+            showSuccess('Tarea eliminada correctamente.');
+          } catch (err) {
+            showError(formatToastError(err, 'No fue posible eliminar la tarea.'));
           } finally {
             setDeletingTask(false);
           }

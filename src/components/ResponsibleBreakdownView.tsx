@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { AlertTriangle, Check, Lock, Pencil, UserCheck, UserX } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useRoadMap } from '../context/RoadMapContext';
+import { formatToastError, useToast } from '../context/ToastContext';
 import { Task, TaskStatus } from '../types/roadmap';
 import {
   ALL_TASK_STATUSES,
@@ -28,6 +29,30 @@ export const ResponsibleBreakdownView: React.FC<ResponsibleBreakdownViewProps> =
     updateTask,
     setSelectedTaskId,
   } = useRoadMap();
+  const { showSuccess, showError } = useToast();
+
+  const handleToggleCompletion = async (task: Task) => {
+    const willComplete = task.status !== 'Completada';
+    try {
+      await toggleTaskCompletion(task.id);
+      showSuccess(willComplete ? 'Tarea marcada como completada.' : 'Estado modificado correctamente.');
+    } catch (err) {
+      showError(formatToastError(err, 'No fue posible guardar la tarea.'));
+    }
+  };
+
+  const handleStatusChange = async (task: Task, nextStatus: TaskStatus) => {
+    try {
+      await updateTask(task.id, { status: nextStatus });
+      showSuccess(
+        nextStatus === 'Completada'
+          ? 'Tarea marcada como completada.'
+          : 'Estado modificado correctamente.'
+      );
+    } catch (err) {
+      showError(formatToastError(err, 'No fue posible guardar la tarea.'));
+    }
+  };
 
   const projectMap = useMemo(
     () => new Map(dataset.projects.map((p) => [p.id, p])),
@@ -120,7 +145,7 @@ export const ResponsibleBreakdownView: React.FC<ResponsibleBreakdownViewProps> =
                       disabled={!canEdit}
                       aria-checked={isCompleted}
                       aria-label={`Marcar ${task.title}`}
-                      onClick={() => void toggleTaskCompletion(task.id)}
+                      onClick={() => void handleToggleCompletion(task)}
                       className={`mt-0.5 w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors disabled:opacity-60 ${
                         isCompleted
                           ? 'bg-emerald-700 border-emerald-700 text-white'
@@ -173,7 +198,7 @@ export const ResponsibleBreakdownView: React.FC<ResponsibleBreakdownViewProps> =
                       value={task.status}
                       disabled={!canEdit}
                       onChange={(e) =>
-                        void updateTask(task.id, { status: e.target.value as TaskStatus })
+                        void handleStatusChange(task, e.target.value as TaskStatus)
                       }
                       aria-label={`Estado de ${task.title}`}
                       className="px-2 py-1 text-[11px] font-medium border border-neutral-200 rounded bg-white text-neutral-800 disabled:opacity-60"

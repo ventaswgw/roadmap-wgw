@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { AlertTriangle, ArrowRight, Clock, Flag, Pencil, Scale, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useRoadMap } from '../context/RoadMapContext';
+import { formatToastError, isValidIsoDate, useToast } from '../context/ToastContext';
 import { Milestone, ValidationStatus } from '../types/roadmap';
 import { evaluateMilestoneTrafficLight, formatShortDate } from '../utils/calculations';
 import { MilestoneSemaphore, ValidationTag } from './StatusText';
@@ -10,6 +11,7 @@ const MILESTONE_STATUSES: Milestone['status'][] = ['Pendiente', 'En curso', 'Cum
 
 export const MilestonesView: React.FC = () => {
   const { isAdmin } = useAuth();
+  const { showSuccess, showError } = useToast();
   const {
     dataset,
     alerts,
@@ -29,7 +31,6 @@ export const MilestonesView: React.FC = () => {
   const [comments, setComments] = useState('');
   const [validationStatus, setValidationStatus] = useState<ValidationStatus>('borrador');
   const [saving, setSaving] = useState(false);
-  const [formError, setFormError] = useState('');
 
   const projectMap = new Map(dataset.projects.map((p) => [p.id, p]));
   const areaMap = new Map(dataset.areas.map((a) => [a.id, a]));
@@ -44,14 +45,20 @@ export const MilestonesView: React.FC = () => {
     setEvidence(ms.evidence ?? '');
     setComments(ms.comments ?? '');
     setValidationStatus(ms.validationStatus);
-    setFormError('');
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingMilestone || !isAdmin) return;
+    if (!editingMilestone) return;
+    if (!isAdmin) {
+      showError('No tenés permisos para realizar esta acción.');
+      return;
+    }
+    if (targetDate.trim() && !isValidIsoDate(targetDate)) {
+      showError('Ingresá una fecha válida.');
+      return;
+    }
 
-    setFormError('');
     setSaving(true);
     try {
       await updateMilestone(editingMilestone.id, {
@@ -64,10 +71,9 @@ export const MilestonesView: React.FC = () => {
         validationStatus,
       });
       setEditingMilestone(null);
+      showSuccess('Cambios guardados correctamente.');
     } catch (error) {
-      setFormError(
-        error instanceof Error ? error.message : 'No se pudieron guardar los cambios del hito.'
-      );
+      showError(formatToastError(error, 'No fue posible guardar los cambios.'));
     } finally {
       setSaving(false);
     }
@@ -267,17 +273,11 @@ export const MilestonesView: React.FC = () => {
               </button>
             </div>
 
-            <form onSubmit={handleSave} className="p-5 space-y-4 text-xs">
+            <form noValidate onSubmit={handleSave} className="p-5 space-y-4 text-xs">
               <div className="p-3 bg-neutral-50 border border-neutral-200 rounded text-neutral-800">
                 <div className="font-medium">{editingMilestone.title}</div>
                 <div className="text-[11px] text-neutral-500 mt-0.5">{editingMilestone.completionCriteria}</div>
               </div>
-
-              {formError && (
-                <div className="px-3 py-2 bg-red-50 border border-red-200 rounded text-red-700">
-                  {formError}
-                </div>
-              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>

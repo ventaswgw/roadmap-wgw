@@ -2,9 +2,11 @@ import React from 'react';
 import { X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useRoadMap } from '../context/RoadMapContext';
+import { formatToastError, useToast } from '../context/ToastContext';
 
 export const DataModelModal: React.FC = () => {
   const { isAdmin } = useAuth();
+  const { showSuccess, showError } = useToast();
   const { isDataModelOpen, setIsDataModelOpen, dataset, resetToInitialData } = useRoadMap();
 
   if (!isDataModelOpen) return null;
@@ -165,9 +167,14 @@ export const DataModelModal: React.FC = () => {
             {isAdmin && (
               <button
                 type="button"
-                onClick={() => {
-                  void resetToInitialData();
-                  setIsDataModelOpen(false);
+                onClick={async () => {
+                  try {
+                    await resetToInitialData();
+                    setIsDataModelOpen(false);
+                    showSuccess('Cambios guardados correctamente.');
+                  } catch (err) {
+                    showError(formatToastError(err, 'No fue posible guardar los cambios.'));
+                  }
                 }}
                 className="px-3 py-1.5 bg-white border border-neutral-200 text-neutral-700 rounded-md font-medium hover:bg-neutral-100 transition-colors"
               >

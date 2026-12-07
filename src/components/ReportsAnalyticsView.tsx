@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useRoadMap } from '../context/RoadMapContext';
+import { formatToastError, isValidIsoDate, useToast } from '../context/ToastContext';
 import {
   CommercialChannelRecord,
   CommercialChannelType,
@@ -74,6 +75,8 @@ const OFFER_STATUSES: OfferStatus[] = ['Sin oferta', 'En negociación', 'Aceptad
 
 export const ReportsAnalyticsView: React.FC = () => {
   const { canEdit, isAdmin } = useAuth();
+  const { showSuccess, showError } = useToast();
+  const inlineSaveToastRef = useRef<number | null>(null);
   const {
     dataset,
     cycleWeeks,
@@ -119,7 +122,6 @@ export const ReportsAnalyticsView: React.FC = () => {
   >(null);
   const [deletingTarget, setDeletingTarget] = useState(false);
   const [editingRecordId, setEditingRecordId] = useState<string | null>(null);
-  const [recordFeedback, setRecordFeedback] = useState<string | null>(null);
   const recordFormRef = useRef<HTMLElement | null>(null);
   const [recDate, setRecDate] = useState(referenceDate);
   const [recProjectId, setRecProjectId] = useState(dataset.projects[0]?.id ?? 'proj-soho');
@@ -398,166 +400,270 @@ export const ReportsAnalyticsView: React.FC = () => {
     setRecVentas('');
   };
 
+  const scheduleInlineSavedToast = () => {
+    if (inlineSaveToastRef.current !== null) {
+      window.clearTimeout(inlineSaveToastRef.current);
+    }
+    inlineSaveToastRef.current = window.setTimeout(() => {
+      inlineSaveToastRef.current = null;
+      showSuccess('Cambios guardados correctamente.');
+    }, 700);
+  };
+
   const handleSaveRecord = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canEdit) return;
-    const res = await upsertCommercialRecord(
-      {
-        date: recDate,
-        projectId: recProjectId,
-        areaId: recAreaId,
-        sellerName: recSeller.trim() || null,
-        channel: recChannel,
-        portalName: recPortal.trim() || null,
-        campaignName: recCampaign.trim() || null,
-        source: recSource,
-        exposicion: parseNullableInt(recExposicion),
-        visualizaciones: parseNullableInt(recVisualizaciones),
-        consultas: parseNullableInt(recConsultas),
-        visitas: parseNullableInt(recVisitas),
-        reuniones: parseNullableInt(recReuniones),
-        ofertas: parseNullableInt(recOfertas),
-        ventas: parseNullableInt(recVentas),
-      },
-      editingRecordId ?? undefined
-    );
+    if (!canEdit) {
+      showError('No tenés permisos para realizar esta acción.');
+      return;
+    }
+    if (!recDate.trim() || !isValidIsoDate(recDate)) {
+      showError('Ingresá una fecha válida.');
+      return;
+    }
+    if (!recProjectId) {
+      showError('Seleccioná un proyecto.');
+      return;
+    }
 
-    setRecordFeedback(
-      res.status === 'updated'
-        ? 'Registro comercial actualizado en el embudo.'
-        : res.status === 'merged_duplicate'
-          ? 'Registro existente actualizado sin duplicar para esa fecha/canal/vendedor.'
-          : 'Registro comercial guardado e integrado al embudo.'
-    );
-    setEditingRecordId(null);
-    setRecExposicion('');
-    setRecVisualizaciones('');
-    setRecConsultas('');
-    setRecVisitas('');
-    setRecReuniones('');
-    setRecOfertas('');
-    setRecVentas('');
-    window.setTimeout(() => setRecordFeedback(null), 4000);
+    const numericFields = [
+      recExposicion,
+      recVisualizaciones,
+      recConsultas,
+      recVisitas,
+      recReuniones,
+      recOfertas,
+      recVentas,
+    ];
+    for (const rawField of numericFields) {
+      const trimmed = rawField.trim();
+      if (trimmed !== '') {
+        const parsed = Number(trimmed);
+        if (!Number.isFinite(parsed) || parsed < 0) {
+          showError('Ingresá valores numéricos válidos para las métricas.');
+          return;
+        }
+      }
+    }
+
+    try {
+      await upsertCommercialRecord(
+        {
+          date: recDate,
+          projectId: recProjectId,
+          areaId: recAreaId,
+          sellerName: recSeller.trim() || null,
+          channel: recChannel,
+          portalName: recPortal.trim() || null,
+          campaignName: recCampaign.trim() || null,
+          source: recSource,
+          exposicion: parseNullableInt(recExposicion),
+          visualizaciones: parseNullableInt(recVisualizaciones),
+          consultas: parseNullableInt(recConsultas),
+          visitas: parseNullableInt(recVisitas),
+          reuniones: parseNullableInt(recReuniones),
+          ofertas: parseNullableInt(recOfertas),
+          ventas: parseNullableInt(recVentas),
+        },
+        editingRecordId ?? undefined
+      );
+
+      showSuccess(
+        editingRecordId
+          ? 'Información actualizada correctamente.'
+          : 'Registro guardado correctamente.'
+      );
+      setEditingRecordId(null);
+      setRecExposicion('');
+      setRecVisualizaciones('');
+      setRecConsultas('');
+      setRecVisitas('');
+      setRecReuniones('');
+      setRecOfertas('');
+      setRecVentas('');
+    } catch (err) {
+      showError(formatToastError(err, 'No fue posible guardar los cambios.'));
+    }
   };
 
   const handleSaveOpportunity = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canEdit) return;
-    if (!oppTitle.trim()) return;
-    await upsertOpportunity({
-      title: oppTitle.trim(),
-      projectId: oppProjectId,
-      areaId: oppAreaId,
-      sellerName: oppSeller.trim() || null,
-      channel: oppChannel,
-      portalName: null,
-      campaignName: null,
-      stage: oppStage,
-      offerStatus: oppOfferStatus,
-      unitCode: oppUnitCode.trim() || null,
-      estimatedValue: oppValue.trim() ? Number(oppValue) : null,
-      currency: oppCurrency,
-      customProbability: oppCustomProb.trim() ? Number(oppCustomProb) : null,
-    });
-    setOppTitle('');
-    setOppUnitCode('');
-    setOppValue('');
-    setOppCustomProb('');
+    if (!canEdit) {
+      showError('No tenés permisos para realizar esta acción.');
+      return;
+    }
+    if (!oppTitle.trim()) {
+      showError('El campo Referencia de oportunidad es obligatorio.');
+      return;
+    }
+    if (!oppProjectId) {
+      showError('Seleccioná un proyecto.');
+      return;
+    }
+    if (oppValue.trim() !== '') {
+      const parsedVal = Number(oppValue);
+      if (!Number.isFinite(parsedVal) || parsedVal < 0) {
+        showError('Ingresá un valor estimado válido.');
+        return;
+      }
+    }
+    if (oppCustomProb.trim() !== '') {
+      const parsedProb = Number(oppCustomProb);
+      if (!Number.isFinite(parsedProb) || parsedProb < 0 || parsedProb > 100) {
+        showError('La probabilidad personalizada debe estar entre 0 y 100.');
+        return;
+      }
+    }
+
+    try {
+      await upsertOpportunity({
+        title: oppTitle.trim(),
+        projectId: oppProjectId,
+        areaId: oppAreaId,
+        sellerName: oppSeller.trim() || null,
+        channel: oppChannel,
+        portalName: null,
+        campaignName: null,
+        stage: oppStage,
+        offerStatus: oppOfferStatus,
+        unitCode: oppUnitCode.trim() || null,
+        estimatedValue: oppValue.trim() ? Number(oppValue) : null,
+        currency: oppCurrency,
+        customProbability: oppCustomProb.trim() ? Number(oppCustomProb) : null,
+      });
+      setOppTitle('');
+      setOppUnitCode('');
+      setOppValue('');
+      setOppCustomProb('');
+      showSuccess('Registro guardado correctamente.');
+    } catch (err) {
+      showError(formatToastError(err, 'No fue posible guardar los cambios.'));
+    }
   };
 
   const handleExportCSV = () => {
-    const headers = [
-      'Fecha',
-      'Proyecto',
-      'Canal',
-      'Portal',
-      'Campaña',
-      'Vendedor',
-      'Origen',
-      'Exposición',
-      'Visualizaciones',
-      'Consultas',
-      'Visitas',
-      'Reuniones',
-      'Ofertas',
-      'Ventas',
-    ];
-    const rows = filteredRecords.map((r) => [
-      r.date,
-      projectMap.get(r.projectId)?.name ?? r.projectId,
-      r.channel,
-      r.portalName,
-      r.campaignName,
-      r.sellerName,
-      r.source,
-      r.exposicion,
-      r.visualizaciones,
-      r.consultas,
-      r.visitas,
-      r.reuniones,
-      r.ofertas,
-      r.ventas,
-    ]);
-    downloadCSVFile(`wgw_analitica_comercial_${referenceDate}.csv`, headers, rows);
+    if (filteredRecords.length === 0) {
+      showError('No hay información suficiente para generar este análisis.');
+      return;
+    }
+    try {
+      const headers = [
+        'Fecha',
+        'Proyecto',
+        'Canal',
+        'Portal',
+        'Campaña',
+        'Vendedor',
+        'Origen',
+        'Exposición',
+        'Visualizaciones',
+        'Consultas',
+        'Visitas',
+        'Reuniones',
+        'Ofertas',
+        'Ventas',
+      ];
+      const rows = filteredRecords.map((r) => [
+        r.date,
+        projectMap.get(r.projectId)?.name ?? r.projectId,
+        r.channel,
+        r.portalName,
+        r.campaignName,
+        r.sellerName,
+        r.source,
+        r.exposicion,
+        r.visualizaciones,
+        r.consultas,
+        r.visitas,
+        r.reuniones,
+        r.ofertas,
+        r.ventas,
+      ]);
+      downloadCSVFile(`wgw_analitica_comercial_${referenceDate}.csv`, headers, rows);
+      showSuccess('Archivo exportado correctamente.');
+    } catch {
+      showError('No fue posible generar el reporte.');
+    }
+  };
+
+  const handleExportSvg = (svgEl: SVGSVGElement | null, filename: string) => {
+    if (!svgEl || filteredRecords.length === 0) {
+      showError('No hay información suficiente para generar este análisis.');
+      return;
+    }
+    try {
+      downloadSvgElement(svgEl, filename);
+      showSuccess('Archivo exportado correctamente.');
+    } catch {
+      showError('No fue posible generar el reporte.');
+    }
   };
 
   const handleExportExecutiveReport = (kind: 'weekly' | 'monthly' | 'project') => {
-    const titleMap = {
-      weekly: 'Reporte Comercial Semanal — WGW Desarrollos',
-      monthly: 'Reporte Mensual Ejecutivo — WGW Desarrollos',
-      project: 'Reporte Comercial por Proyecto — WGW Desarrollos',
-    };
-    const subtitle = `Corte: ${formatShortDate(referenceDate)} · Período: ${dataset.meta.periodLabel} · Registros filtrados: ${filteredRecords.length}`;
-    const sections: { heading: string; rows: [string, string][] }[] = [
-      {
-        heading: '1. Resumen del Embudo Comercial',
-        rows: [
-          ['Exposición', formatMetricValue(funnelTotals.exposicion)],
-          ['Visualizaciones', formatMetricValue(funnelTotals.visualizaciones)],
-          ['Tasa ingreso al anuncio (Visualiz. / Exposición)', formatPercentValue(entryRatePct)],
-          ['Consultas recibidas', formatMetricValue(funnelTotals.consultas)],
-          ['Visitas concretadas', formatMetricValue(funnelTotals.visitas)],
-          ['Reuniones realizadas', formatMetricValue(funnelTotals.reuniones)],
-          ['Ofertas recibidas', formatMetricValue(funnelTotals.ofertas)],
-          ['Ventas concretadas', formatMetricValue(funnelTotals.ventas)],
-          ['Conversión total (Exposición → Venta)', formatPercentValue(funnelSummary.totalConversionPct)],
-        ],
-      },
-      {
-        heading: '2. Desempeño por Proyecto',
-        rows: byProject.map((p) => [
-          p.label,
-          `Expo: ${formatMetricValue(p.totals.exposicion)} | Vis: ${formatMetricValue(p.totals.visualizaciones)} | Cons: ${formatMetricValue(p.totals.consultas)} | Ventas: ${formatMetricValue(p.totals.ventas)}`,
-        ]),
-      },
-      {
-        heading: '3. Potencial de Venta Ponderado (Estimación)',
-        rows: [
-          ['Consultas activas en cartera', String(potentialSummary.activeQueriesCount)],
-          ['Ofertas en negociación', String(potentialSummary.offersInNegotiationCount)],
-          ['Operaciones próximas a concretarse', String(potentialSummary.nearClosingCount)],
-          ['Ventas concretadas (cartera)', String(potentialSummary.confirmedSalesCount)],
-          [
-            'Unidades potenciales ponderadas (estimado)',
-            potentialSummary.weightedPotentialUnits !== null
-              ? String(potentialSummary.weightedPotentialUnits)
-              : 'Sin información / Probabilidades sin configurar',
+    if (filteredRecords.length === 0 && filteredOpportunities.length === 0) {
+      showError('No hay información suficiente para generar este análisis.');
+      return;
+    }
+    try {
+      const titleMap = {
+        weekly: 'Reporte Comercial Semanal — WGW Desarrollos',
+        monthly: 'Reporte Mensual Ejecutivo — WGW Desarrollos',
+        project: 'Reporte Comercial por Proyecto — WGW Desarrollos',
+      };
+      const subtitle = `Corte: ${formatShortDate(referenceDate)} · Período: ${dataset.meta.periodLabel} · Registros filtrados: ${filteredRecords.length}`;
+      const sections: { heading: string; rows: [string, string][] }[] = [
+        {
+          heading: '1. Resumen del Embudo Comercial',
+          rows: [
+            ['Exposición', formatMetricValue(funnelTotals.exposicion)],
+            ['Visualizaciones', formatMetricValue(funnelTotals.visualizaciones)],
+            ['Tasa ingreso al anuncio (Visualiz. / Exposición)', formatPercentValue(entryRatePct)],
+            ['Consultas recibidas', formatMetricValue(funnelTotals.consultas)],
+            ['Visitas concretadas', formatMetricValue(funnelTotals.visitas)],
+            ['Reuniones realizadas', formatMetricValue(funnelTotals.reuniones)],
+            ['Ofertas recibidas', formatMetricValue(funnelTotals.ofertas)],
+            ['Ventas concretadas', formatMetricValue(funnelTotals.ventas)],
+            ['Conversión total (Exposición → Venta)', formatPercentValue(funnelSummary.totalConversionPct)],
           ],
-        ],
-      },
-      {
-        heading: '4. Lectura Analítica Comparativa (Calidad, Conversión y Actividad)',
-        rows: [
-          ['Proyecto con mayor exposición', comparativeInsights.topExposureProject.headline],
-          ['Proyecto con más consultas', comparativeInsights.topQueriesProject.headline],
-          ['Canal con mejor conversión', comparativeInsights.bestConversionChannel.headline],
-          ['Etapa con mayor pérdida de oportunidades', comparativeInsights.stageDropoff.headline],
-          ['Proyecto con mayor potencial de venta', comparativeInsights.topPotentialProject.headline],
-          ['Vendedores (actividad y resultados)', `${comparativeInsights.sellerPerformance.headline} · ${comparativeInsights.sellerPerformance.detail}`],
-        ],
-      },
-    ];
-    downloadHtmlExecutiveReport(`wgw_reporte_${kind}_${referenceDate}.html`, titleMap[kind], subtitle, sections);
+        },
+        {
+          heading: '2. Desempeño por Proyecto',
+          rows: byProject.map((p) => [
+            p.label,
+            `Expo: ${formatMetricValue(p.totals.exposicion)} | Vis: ${formatMetricValue(p.totals.visualizaciones)} | Cons: ${formatMetricValue(p.totals.consultas)} | Ventas: ${formatMetricValue(p.totals.ventas)}`,
+          ]),
+        },
+        {
+          heading: '3. Potencial de Venta Ponderado (Estimación)',
+          rows: [
+            ['Consultas activas en cartera', String(potentialSummary.activeQueriesCount)],
+            ['Ofertas en negociación', String(potentialSummary.offersInNegotiationCount)],
+            ['Operaciones próximas a concretarse', String(potentialSummary.nearClosingCount)],
+            ['Ventas concretadas (cartera)', String(potentialSummary.confirmedSalesCount)],
+            [
+              'Unidades potenciales ponderadas (estimado)',
+              potentialSummary.weightedPotentialUnits !== null
+                ? String(potentialSummary.weightedPotentialUnits)
+                : 'Sin información / Probabilidades sin configurar',
+            ],
+          ],
+        },
+        {
+          heading: '4. Lectura Analítica Comparativa (Calidad, Conversión y Actividad)',
+          rows: [
+            ['Proyecto con mayor exposición', comparativeInsights.topExposureProject.headline],
+            ['Proyecto con más consultas', comparativeInsights.topQueriesProject.headline],
+            ['Canal con mejor conversión', comparativeInsights.bestConversionChannel.headline],
+            ['Etapa con mayor pérdida de oportunidades', comparativeInsights.stageDropoff.headline],
+            ['Proyecto con mayor potencial de venta', comparativeInsights.topPotentialProject.headline],
+            ['Vendedores (actividad y resultados)', `${comparativeInsights.sellerPerformance.headline} · ${comparativeInsights.sellerPerformance.detail}`],
+          ],
+        },
+      ];
+      downloadHtmlExecutiveReport(`wgw_reporte_${kind}_${referenceDate}.html`, titleMap[kind], subtitle, sections);
+      showSuccess('Reporte generado correctamente.');
+    } catch {
+      showError('No fue posible generar el reporte.');
+    }
   };
 
   const resetFilters = () =>
@@ -856,7 +962,7 @@ export const ReportsAnalyticsView: React.FC = () => {
               <button
                 type="button"
                 onClick={() =>
-                  downloadSvgElement(funnelSvgRef.current, `wgw_embudo_${referenceDate}.svg`)
+                  handleExportSvg(funnelSvgRef.current, `wgw_embudo_${referenceDate}.svg`)
                 }
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs border border-neutral-200 rounded-md hover:bg-neutral-50 text-neutral-700"
               >
@@ -883,7 +989,7 @@ export const ReportsAnalyticsView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() =>
-                    downloadSvgElement(lineSvgRef.current, `wgw_evolucion_${referenceDate}.svg`)
+                    handleExportSvg(lineSvgRef.current, `wgw_evolucion_${referenceDate}.svg`)
                   }
                   className="text-xs text-neutral-600 hover:text-neutral-900 inline-flex items-center gap-1"
                 >
@@ -1403,14 +1509,28 @@ export const ReportsAnalyticsView: React.FC = () => {
                             disabled={!canEdit}
                             value={val ?? ''}
                             placeholder="Sin configurar"
-                            onChange={(e) => {
+                            onChange={async (e) => {
+                              if (!canEdit) {
+                                showError('No tenés permisos para realizar esta acción.');
+                                return;
+                              }
                               const raw = e.target.value.trim();
-                              void updateStageProbabilities({
-                                [stageKey]:
-                                  raw === ''
-                                    ? null
-                                    : Math.max(0, Math.min(100, Number(raw))),
-                              });
+                              const num = Number(raw);
+                              if (raw !== '' && (!Number.isFinite(num) || num < 0 || num > 100)) {
+                                showError('La probabilidad debe estar entre 0 y 100.');
+                                return;
+                              }
+                              try {
+                                await updateStageProbabilities({
+                                  [stageKey]:
+                                    raw === ''
+                                      ? null
+                                      : Math.max(0, Math.min(100, num)),
+                                });
+                                scheduleInlineSavedToast();
+                              } catch (err) {
+                                showError(formatToastError(err, 'No fue posible guardar los cambios.'));
+                              }
                             }}
                             className="w-28 px-2.5 py-1 border border-neutral-200 rounded font-mono text-right text-neutral-900 disabled:bg-neutral-50 disabled:text-neutral-500"
                           />
@@ -1456,11 +1576,25 @@ export const ReportsAnalyticsView: React.FC = () => {
                             disabled={!canEdit}
                             value={row.inventory?.totalUnits ?? ''}
                             placeholder="—"
-                            onChange={(e) => {
+                            onChange={async (e) => {
+                              if (!canEdit) {
+                                showError('No tenés permisos para realizar esta acción.');
+                                return;
+                              }
                               const raw = e.target.value.trim();
-                              void updateProjectInventory(row.projectId, {
-                                totalUnits: raw === '' ? null : Number(raw),
-                              });
+                              const num = Number(raw);
+                              if (raw !== '' && (!Number.isFinite(num) || num < 0)) {
+                                showError('Ingresá una cantidad de unidades válida.');
+                                return;
+                              }
+                              try {
+                                await updateProjectInventory(row.projectId, {
+                                  totalUnits: raw === '' ? null : num,
+                                });
+                                scheduleInlineSavedToast();
+                              } catch (err) {
+                                showError(formatToastError(err, 'No fue posible guardar los cambios.'));
+                              }
                             }}
                             className="w-16 px-1.5 py-1 border border-neutral-200 rounded text-right disabled:bg-neutral-50 disabled:text-neutral-500"
                           />
@@ -1472,11 +1606,25 @@ export const ReportsAnalyticsView: React.FC = () => {
                             disabled={!canEdit}
                             value={row.inventory?.soldUnits ?? ''}
                             placeholder="—"
-                            onChange={(e) => {
+                            onChange={async (e) => {
+                              if (!canEdit) {
+                                showError('No tenés permisos para realizar esta acción.');
+                                return;
+                              }
                               const raw = e.target.value.trim();
-                              void updateProjectInventory(row.projectId, {
-                                soldUnits: raw === '' ? null : Number(raw),
-                              });
+                              const num = Number(raw);
+                              if (raw !== '' && (!Number.isFinite(num) || num < 0)) {
+                                showError('Ingresá una cantidad de unidades válida.');
+                                return;
+                              }
+                              try {
+                                await updateProjectInventory(row.projectId, {
+                                  soldUnits: raw === '' ? null : num,
+                                });
+                                scheduleInlineSavedToast();
+                              } catch (err) {
+                                showError(formatToastError(err, 'No fue posible guardar los cambios.'));
+                              }
                             }}
                             className="w-16 px-1.5 py-1 border border-neutral-200 rounded text-right disabled:bg-neutral-50 disabled:text-neutral-500"
                           />
@@ -1557,12 +1705,21 @@ export const ReportsAnalyticsView: React.FC = () => {
                             <select
                               value={op.stage}
                               disabled={!canEdit}
-                              onChange={(e) =>
-                                void upsertOpportunity(
-                                  { ...op, stage: e.target.value as OpportunityStage },
-                                  op.id
-                                )
-                              }
+                              onChange={async (e) => {
+                                if (!canEdit) {
+                                  showError('No tenés permisos para realizar esta acción.');
+                                  return;
+                                }
+                                try {
+                                  await upsertOpportunity(
+                                    { ...op, stage: e.target.value as OpportunityStage },
+                                    op.id
+                                  );
+                                  showSuccess('Estado modificado correctamente.');
+                                } catch (err) {
+                                  showError(formatToastError(err, 'No fue posible guardar los cambios.'));
+                                }
+                              }}
                               className="px-2 py-1 border border-neutral-200 rounded bg-white text-[11px] disabled:bg-neutral-50 disabled:text-neutral-500"
                             >
                               {OPPORTUNITY_STAGES.map((st) => (
@@ -1781,7 +1938,7 @@ export const ReportsAnalyticsView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() =>
-                      downloadSvgElement(
+                      handleExportSvg(
                         compareSvgRef.current,
                         `wgw_comparativa_${compareDimension}_${referenceDate}.svg`
                       )
@@ -2270,13 +2427,7 @@ export const ReportsAnalyticsView: React.FC = () => {
                 )}
               </div>
 
-              {recordFeedback && (
-                <div className="p-2.5 text-xs bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-md">
-                  {recordFeedback}
-                </div>
-              )}
-
-              <form onSubmit={handleSaveRecord} className="space-y-3 text-xs">
+              <form noValidate onSubmit={handleSaveRecord} className="space-y-3 text-xs">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block font-medium text-neutral-700 mb-1">Fecha *</label>
@@ -2444,7 +2595,7 @@ export const ReportsAnalyticsView: React.FC = () => {
                 </p>
               </div>
 
-              <form onSubmit={handleSaveOpportunity} className="space-y-3 text-xs">
+              <form noValidate onSubmit={handleSaveOpportunity} className="space-y-3 text-xs">
                 <div>
                   <label className="block font-medium text-neutral-700 mb-1">
                     Referencia de oportunidad *
@@ -2730,6 +2881,9 @@ export const ReportsAnalyticsView: React.FC = () => {
               await deleteCommercialRecord(deleteTarget.item.id);
             }
             setDeleteTarget(null);
+            showSuccess('Registro eliminado correctamente.');
+          } catch (err) {
+            showError(formatToastError(err, 'No fue posible guardar los cambios.'));
           } finally {
             setDeletingTarget(false);
           }

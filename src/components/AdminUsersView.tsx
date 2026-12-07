@@ -11,9 +11,7 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import {
-  AlertCircle,
   Check,
-  CheckCircle2,
   KeyRound,
   Link2,
   Pencil,
@@ -23,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { formatToastError, useToast } from '../context/ToastContext';
 import {
   auth,
   db,
@@ -34,8 +33,11 @@ import { UserAccessProfile, UserRole } from '../types/roadmap';
 
 const ROLES: UserRole[] = ['Administrador', 'Colaborador', 'Consulta'];
 
+const isValidEmail = (value: string): boolean => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+
 export const AdminUsersView: React.FC = () => {
   const { userProfile, isAdmin } = useAuth();
+  const { showSuccess, showError } = useToast();
   const [users, setUsers] = useState<UserAccessProfile[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -54,8 +56,6 @@ export const AdminUsersView: React.FC = () => {
   const [editingUid, setEditingUid] = useState<string | null>(null);
   const [nameDraft, setNameDraft] = useState('');
   const [savingName, setSavingName] = useState(false);
-
-  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -99,28 +99,39 @@ export const AdminUsersView: React.FC = () => {
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    setFeedback(null);
-    if (!newName.trim() || !newEmail.trim() || newPassword.length < 8) {
-      setFeedback({
-        type: 'err',
-        text: 'Completá nombre, correo válido y una contraseña temporal de al menos 8 caracteres.',
-      });
+    const cleanName = newName.trim();
+    const cleanEmail = newEmail.trim().toLowerCase();
+
+    if (!cleanName) {
+      showError('El campo Nombre y apellido es obligatorio.');
+      return;
+    }
+    if (!cleanEmail) {
+      showError('El campo Correo electrónico es obligatorio.');
+      return;
+    }
+    if (!isValidEmail(cleanEmail)) {
+      showError('Ingresá un correo electrónico válido.');
+      return;
+    }
+    if (newPassword.length < 8) {
+      showError('La contraseña inicial debe tener al menos 8 caracteres.');
       return;
     }
 
     setSubmitting(true);
     try {
       const createdAuth = await provisionSecondaryAuthUser({
-        email: newEmail.trim().toLowerCase(),
+        email: cleanEmail,
         password: newPassword,
-        displayName: newName.trim(),
+        displayName: cleanName,
         sendVerification: true,
       });
 
       await setDoc(doc(db, 'users', createdAuth.uid), {
         uid: createdAuth.uid,
         email: createdAuth.email,
-        displayName: newName.trim(),
+        displayName: cleanName,
         role: newRole,
         enabled: true,
         createdByUid: userProfile.uid,
@@ -131,35 +142,25 @@ export const AdminUsersView: React.FC = () => {
       await writeAudit(
         'USER_CREATED',
         createdAuth.uid,
-        `Alta de usuario autorizado: ${newName.trim()} (${createdAuth.email}) · Rol ${newRole}.`
+        `Alta de usuario autorizado: ${cleanName} (${createdAuth.email}) · Rol ${newRole}.`
       );
 
       setNewName('');
       setNewEmail('');
       setNewPassword('');
       setNewRole('Colaborador');
-      setFeedback({
-        type: 'ok',
-        text: `Usuario ${createdAuth.email} creado y autorizado como ${newRole}. Se envió correo de verificación.`,
-      });
+      showSuccess('Usuario creado correctamente.');
     } catch (error) {
       const code =
         typeof error === 'object' && error !== null && 'code' in error
           ? String((error as { code?: string }).code)
           : '';
       if (code === 'auth/email-already-in-use') {
-        setFeedback({
-          type: 'err',
-          text: 'Ese correo ya existe en Firebase Authentication. Usá "Vincular UID existente" para habilitarlo en el tablero.',
-        });
+        showError(
+          'Ese correo ya existe en Firebase Authentication. Usá "Vincular UID existente".'
+        );
       } else {
-        setFeedback({
-          type: 'err',
-          text:
-            error instanceof Error
-              ? error.message
-              : 'No se pudo crear el usuario. Verificá la configuración de Firebase Authentication.',
-        });
+        showError(formatToastError(error, 'No fue posible crear el usuario.'));
       }
     } finally {
       setSubmitting(false);
@@ -168,15 +169,23 @@ export const AdminUsersView: React.FC = () => {
 
   const handleLinkUid = async (e: React.FormEvent) => {
     e.preventDefault();
-    setFeedback(null);
     const uid = linkUid.trim();
     const email = linkEmail.trim().toLowerCase();
     const name = linkName.trim();
-    if (!uid || !email || !name) {
-      setFeedback({
-        type: 'err',
-        text: 'Completá UID, correo electrónico y nombre visible para vincular el usuario.',
-      });
+    if (!uid) {
+      showError('El campo UID de Firebase Auth es obligatorio.');
+      return;
+    }
+    if (!email) {
+      showError('El campo Correo electrónico es obligatorio.');
+      return;
+    }
+    if (!isValidEmail(email)) {
+      showError('Ingresá un correo electrónico válido.');
+      return;
+    }
+    if (!name) {
+      showError('El campo Nombre visible es obligatorio.');
       return;
     }
     setSubmitting(true);
@@ -200,18 +209,9 @@ export const AdminUsersView: React.FC = () => {
       setLinkEmail('');
       setLinkName('');
       setLinkMode(false);
-      setFeedback({
-        type: 'ok',
-        text: `Usuario ${email} habilitado correctamente con rol ${linkRole}.`,
-      });
+      showSuccess('Usuario habilitado correctamente.');
     } catch (error) {
-      setFeedback({
-        type: 'err',
-        text:
-          error instanceof Error
-            ? `No se pudo vincular el perfil: ${error.message}`
-            : 'No se pudo vincular el perfil en Firestore.',
-      });
+      showError(formatToastError(error, 'No fue posible guardar los cambios.'));
     } finally {
       setSubmitting(false);
     }
@@ -219,13 +219,9 @@ export const AdminUsersView: React.FC = () => {
 
   const handleRoleChange = async (target: UserAccessProfile, nextRole: UserRole) => {
     if (target.uid === userProfile.uid && nextRole !== 'Administrador') {
-      setFeedback({
-        type: 'err',
-        text: 'No podés degradar tu propio rol de Administrador desde la sesión activa.',
-      });
+      showError('No podés degradar tu propio rol de Administrador desde la sesión activa.');
       return;
     }
-    setFeedback(null);
     try {
       await updateDoc(doc(db, 'users', target.uid), {
         role: nextRole,
@@ -236,26 +232,19 @@ export const AdminUsersView: React.FC = () => {
         target.uid,
         `Rol de ${target.displayName} (${target.email}) actualizado a ${nextRole}.`
       );
-      setFeedback({ type: 'ok', text: `Rol de ${target.displayName} actualizado a ${nextRole}.` });
+      showSuccess('Cambios guardados correctamente.');
     } catch (error) {
-      setFeedback({
-        type: 'err',
-        text:
-          error instanceof Error
-            ? `No se pudo actualizar el rol: ${error.message}`
-            : 'No se pudo actualizar el rol del usuario.',
-      });
+      showError(formatToastError(error, 'No fue posible guardar los cambios.'));
     }
   };
 
   const handleSaveDisplayName = async (target: UserAccessProfile) => {
     const cleanName = nameDraft.trim().slice(0, 120);
     if (!cleanName) {
-      setFeedback({ type: 'err', text: 'El nombre visible no puede quedar vacío.' });
+      showError('El campo Nombre visible es obligatorio.');
       return;
     }
     setSavingName(true);
-    setFeedback(null);
     try {
       await updateDoc(doc(db, 'users', target.uid), {
         displayName: cleanName,
@@ -267,15 +256,9 @@ export const AdminUsersView: React.FC = () => {
         `Nombre visible de ${target.email} actualizado a "${cleanName}".`
       );
       setEditingUid(null);
-      setFeedback({ type: 'ok', text: `Nombre actualizado a ${cleanName}.` });
+      showSuccess('Información actualizada correctamente.');
     } catch (error) {
-      setFeedback({
-        type: 'err',
-        text:
-          error instanceof Error
-            ? `No se pudo actualizar el nombre: ${error.message}`
-            : 'No se pudo actualizar el nombre del usuario.',
-      });
+      showError(formatToastError(error, 'No fue posible guardar los cambios.'));
     } finally {
       setSavingName(false);
     }
@@ -283,14 +266,10 @@ export const AdminUsersView: React.FC = () => {
 
   const handleToggleEnabled = async (target: UserAccessProfile) => {
     if (target.uid === userProfile.uid) {
-      setFeedback({
-        type: 'err',
-        text: 'No podés deshabilitar tu propia cuenta activa.',
-      });
+      showError('No podés deshabilitar tu propia cuenta activa.');
       return;
     }
     const nextEnabled = !target.enabled;
-    setFeedback(null);
     try {
       await updateDoc(doc(db, 'users', target.uid), {
         enabled: nextEnabled,
@@ -301,36 +280,20 @@ export const AdminUsersView: React.FC = () => {
         target.uid,
         `Acceso de ${target.displayName} (${target.email}) ${nextEnabled ? 'habilitado' : 'deshabilitado'}.`
       );
-      setFeedback({
-        type: 'ok',
-        text: nextEnabled
-          ? `Acceso rehabilitado para ${target.email}.`
-          : `Acceso revocado para ${target.email}. Su sesión se cerrará automáticamente.`,
-      });
+      showSuccess(
+        nextEnabled ? 'Usuario habilitado correctamente.' : 'Usuario deshabilitado correctamente.'
+      );
     } catch (error) {
-      setFeedback({
-        type: 'err',
-        text:
-          error instanceof Error
-            ? `No se pudo cambiar el estado de acceso: ${error.message}`
-            : 'No se pudo actualizar el acceso del usuario.',
-      });
+      showError(formatToastError(error, 'No fue posible guardar los cambios.'));
     }
   };
 
   const handleSendReset = async (email: string) => {
-    setFeedback(null);
     try {
       await sendPasswordResetEmail(auth, email);
-      setFeedback({
-        type: 'ok',
-        text: `Se envió correo de restablecimiento de contraseña a ${email}.`,
-      });
+      showSuccess('Correo de restablecimiento enviado correctamente.');
     } catch {
-      setFeedback({
-        type: 'err',
-        text: `No se pudo enviar el correo de recuperación a ${email}.`,
-      });
+      showError('No fue posible enviar el correo de recuperación.');
     }
   };
 
@@ -381,25 +344,8 @@ export const AdminUsersView: React.FC = () => {
           </div>
         </div>
 
-        {feedback && (
-          <div
-            className={`mt-4 p-3 rounded-md border flex items-start gap-2 text-xs ${
-              feedback.type === 'ok'
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                : 'border-red-200 bg-red-50 text-red-800'
-            }`}
-          >
-            {feedback.type === 'ok' ? (
-              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-            ) : (
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-            )}
-            <span>{feedback.text}</span>
-          </div>
-        )}
-
         {!linkMode ? (
-          <form onSubmit={handleCreateUser} className="mt-5 pt-5 border-t border-neutral-200 space-y-4 text-xs">
+          <form noValidate onSubmit={handleCreateUser} className="mt-5 pt-5 border-t border-neutral-200 space-y-4 text-xs">
             <div className="flex items-center gap-2 font-semibold text-neutral-900">
               <UserPlus className="w-4 h-4 text-neutral-600" />
               <span>Dar de alta nuevo usuario autorizado</span>
@@ -468,7 +414,7 @@ export const AdminUsersView: React.FC = () => {
             </div>
           </form>
         ) : (
-          <form onSubmit={handleLinkUid} className="mt-5 pt-5 border-t border-neutral-200 space-y-4 text-xs">
+          <form noValidate onSubmit={handleLinkUid} className="mt-5 pt-5 border-t border-neutral-200 space-y-4 text-xs">
             <div className="flex items-center gap-2 font-semibold text-neutral-900">
               <Link2 className="w-4 h-4 text-neutral-600" />
               <span>Vincular usuario creado en Firebase Console por UID</span>

@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useRoadMap } from '../context/RoadMapContext';
+import { formatToastError, isValidIsoDate, useToast } from '../context/ToastContext';
 import { getSignatureChecklistStats } from '../data/signatureChecklistTemplate';
 import {
   DocumentationStatus,
@@ -64,6 +65,7 @@ const STANDARD_DOC_CHECKLIST = [
 
 export const SignaturesTrackingView: React.FC = () => {
   const { canEdit, isAdmin } = useAuth();
+  const { showSuccess, showError } = useToast();
   const {
     dataset,
     referenceDate,
@@ -87,8 +89,6 @@ export const SignaturesTrackingView: React.FC = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingOp, setEditingOp] = useState<SignatureOperation | null>(null);
   const [savingOp, setSavingOp] = useState(false);
-  const [formError, setFormError] = useState('');
-  const [inlineNotice, setInlineNotice] = useState<string | null>(null);
   const [opToDelete, setOpToDelete] = useState<SignatureOperation | null>(null);
   const [deletingOp, setDeletingOp] = useState(false);
   const [checklistOpId, setChecklistOpId] = useState<string | null>(null);
@@ -227,7 +227,6 @@ export const SignaturesTrackingView: React.FC = () => {
 
   const openCreateModal = () => {
     setEditingOp(null);
-    setFormError('');
     setProjectId(dataset.projects[0]?.id ?? 'proj-soho');
     setUnitCode('');
     setBuyerName('');
@@ -247,7 +246,6 @@ export const SignaturesTrackingView: React.FC = () => {
 
   const openEditModal = (op: SignatureOperation) => {
     setEditingOp(op);
-    setFormError('');
     setProjectId(op.projectId);
     setUnitCode(op.unitCode);
     setBuyerName(op.buyerName);
@@ -292,17 +290,34 @@ export const SignaturesTrackingView: React.FC = () => {
 
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canEdit) return;
-    setFormError('');
+    if (!canEdit) {
+      showError('No tenés permisos para realizar esta acción.');
+      return;
+    }
 
-    if (!unitCode.trim() || !buyerName.trim()) {
-      setFormError('Unidad y Comprador son obligatorios.');
+    if (!projectId) {
+      showError('Seleccioná un proyecto.');
+      return;
+    }
+    if (!unitCode.trim()) {
+      showError('El campo Unidad es obligatorio.');
+      return;
+    }
+    if (!buyerName.trim()) {
+      showError('El campo Comprador es obligatorio.');
+      return;
+    }
+    if (
+      (plannedSignDate.trim() && !isValidIsoDate(plannedSignDate)) ||
+      (actualSignDate.trim() && !isValidIsoDate(actualSignDate))
+    ) {
+      showError('Ingresá una fecha válida.');
       return;
     }
 
     if (operationType === 'Reserva' && status === 'Firmada') {
-      setFormError(
-        'Una Reserva no equivale a una operación formalmente firmada. Para registrar firma formal, seleccioná Boleto de compraventa, Adhesión a fideicomiso, Cesión o Escritura.'
+      showError(
+        'Una Reserva no equivale a una operación formalmente firmada. Seleccioná Boleto, Adhesión, Cesión o Escritura.'
       );
       return;
     }
@@ -333,68 +348,89 @@ export const SignaturesTrackingView: React.FC = () => {
         editingOp?.id
       );
       setModalOpen(false);
+      showSuccess(
+        editingOp
+          ? 'Información actualizada correctamente.'
+          : 'Registro guardado correctamente.'
+      );
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'No se pudo guardar la operación.');
+      showError(formatToastError(err, 'No fue posible guardar los cambios.'));
     } finally {
       setSavingOp(false);
     }
   };
 
-  const handleInlineStatusChange = (op: SignatureOperation, nextStatus: SignatureStatus) => {
-    if (!canEdit) return;
-    if (op.operationType === 'Reserva' && nextStatus === 'Firmada') {
-      setInlineNotice(
-        `${op.code} es una Reserva. Editá el tipo de operación a Boleto, Adhesión o Escritura antes de marcarla como Firmada.`
-      );
-      window.setTimeout(() => setInlineNotice(null), 5000);
+  const handleInlineStatusChange = async (op: SignatureOperation, nextStatus: SignatureStatus) => {
+    if (!canEdit) {
+      showError('No tenés permisos para realizar esta acción.');
       return;
     }
-    void updateSignatureStatus(op.id, nextStatus);
+    if (op.operationType === 'Reserva' && nextStatus === 'Firmada') {
+      showError(
+        `${op.code} es una Reserva. Editá el tipo de operación antes de marcarla como Firmada.`
+      );
+      return;
+    }
+    try {
+      await updateSignatureStatus(op.id, nextStatus);
+      showSuccess('Estado modificado correctamente.');
+    } catch (err) {
+      showError(formatToastError(err, 'No fue posible guardar los cambios.'));
+    }
   };
 
   const handleExportCSV = () => {
-    const headers = [
-      'Código',
-      'Proyecto',
-      'Unidad',
-      'Comprador',
-      'Tipo de operación',
-      'Es reserva',
-      'Estado general',
-      'Estado documentación',
-      'Documentación pendiente',
-      'Responsable comercial',
-      'Operación comercial vinculada',
-      'Fecha prevista de firma',
-      'Fecha efectiva de firma',
-      'Responsables intervinientes',
-      'Checklist firma',
-      'Observaciones',
-    ];
-    const rows = filteredList.map(({ op }) => {
-      const proj = projectMap.get(op.projectId)?.name ?? op.projectId;
-      const opp = op.opportunityId ? opportunityMap.get(op.opportunityId) : null;
-      const clStats = getSignatureChecklistStats(op);
-      return [
-        op.code,
-        proj,
-        op.unitCode,
-        op.buyerName,
-        op.operationType,
-        op.operationType === 'Reserva' ? 'Sí (no formalizada)' : 'No',
-        op.status,
-        op.documentationStatus,
-        op.pendingDocumentation.join(' | '),
-        op.commercialResponsible ?? 'Pendiente',
-        opp ? `${opp.code} - ${opp.title}` : 'Sin vincular',
-        op.plannedSignDate ?? 'Sin definir',
-        op.actualSignDate ?? 'Sin firma efectiva',
-        op.involvedResponsibles.join(' | '),
-        `${clStats.checkedCount}/${clStats.totalCount} (${clStats.finalStatus})`,
-        op.observations,
+    if (filteredList.length === 0) {
+      showError('No hay información suficiente para generar este análisis.');
+      return;
+    }
+    try {
+      const headers = [
+        'Código',
+        'Proyecto',
+        'Unidad',
+        'Comprador',
+        'Tipo de operación',
+        'Es reserva',
+        'Estado general',
+        'Estado documentación',
+        'Documentación pendiente',
+        'Responsable comercial',
+        'Operación comercial vinculada',
+        'Fecha prevista de firma',
+        'Fecha efectiva de firma',
+        'Responsables intervinientes',
+        'Checklist firma',
+        'Observaciones',
       ];
-    });
-    downloadCSVFile(`wgw_seguimiento_firmas_${referenceDate}.csv`, headers, rows);
+      const rows = filteredList.map(({ op }) => {
+        const proj = projectMap.get(op.projectId)?.name ?? op.projectId;
+        const opp = op.opportunityId ? opportunityMap.get(op.opportunityId) : null;
+        const clStats = getSignatureChecklistStats(op);
+        return [
+          op.code,
+          proj,
+          op.unitCode,
+          op.buyerName,
+          op.operationType,
+          op.operationType === 'Reserva' ? 'Sí (no formalizada)' : 'No',
+          op.status,
+          op.documentationStatus,
+          op.pendingDocumentation.join(' | '),
+          op.commercialResponsible ?? 'Pendiente',
+          opp ? `${opp.code} - ${opp.title}` : 'Sin vincular',
+          op.plannedSignDate ?? 'Sin definir',
+          op.actualSignDate ?? 'Sin firma efectiva',
+          op.involvedResponsibles.join(' | '),
+          `${clStats.checkedCount}/${clStats.totalCount} (${clStats.finalStatus})`,
+          op.observations,
+        ];
+      });
+      downloadCSVFile(`wgw_seguimiento_firmas_${referenceDate}.csv`, headers, rows);
+      showSuccess('Archivo exportado correctamente.');
+    } catch {
+      showError('No fue posible generar el reporte.');
+    }
   };
 
   const hasFilters =
@@ -440,8 +476,7 @@ export const SignaturesTrackingView: React.FC = () => {
             <button
               type="button"
               onClick={handleExportCSV}
-              disabled={filteredList.length === 0}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-white hover:bg-neutral-50 text-neutral-800 border border-neutral-200 rounded-md disabled:opacity-45 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-white hover:bg-neutral-50 text-neutral-800 border border-neutral-200 rounded-md whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Exportar CSV</span>
@@ -512,22 +547,6 @@ export const SignaturesTrackingView: React.FC = () => {
           </div>
         </div>
       </section>
-
-      {inlineNotice && (
-        <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
-            <span>{inlineNotice}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setInlineNotice(null)}
-            className="text-amber-800 hover:underline font-medium"
-          >
-            Cerrar
-          </button>
-        </div>
-      )}
 
       {/* Pestañas y barra de filtros */}
       <section className="bg-white border border-neutral-200 rounded-lg p-4 space-y-3">
@@ -874,7 +893,7 @@ export const SignaturesTrackingView: React.FC = () => {
                           value={op.status}
                           disabled={!canEdit}
                           onChange={(e) =>
-                            handleInlineStatusChange(op, e.target.value as SignatureStatus)
+                            void handleInlineStatusChange(op, e.target.value as SignatureStatus)
                           }
                           aria-label={`Estado general de ${op.code}`}
                           className={`px-2 py-1 text-[11px] font-medium border border-neutral-200 rounded bg-white disabled:bg-neutral-50 disabled:cursor-not-allowed ${
@@ -992,13 +1011,7 @@ export const SignaturesTrackingView: React.FC = () => {
               </button>
             </div>
 
-            <form onSubmit={handleFormSubmit} className="p-6 overflow-y-auto space-y-4 text-xs">
-              {formError && (
-                <div className="p-3 border border-red-200 bg-red-50 text-red-800 rounded-md">
-                  {formError}
-                </div>
-              )}
-
+            <form noValidate onSubmit={handleFormSubmit} className="p-6 overflow-y-auto space-y-4 text-xs">
               {isStructuralLocked && (
                 <div className="p-3 border border-neutral-200 bg-neutral-50 text-neutral-700 rounded-md">
                   Tu rol <strong>Colaborador</strong> habilita actualizar estado general, documentación pendiente, fecha efectiva de firma y observaciones. Los datos estructurales de la operación son editables solo por Administrador.
@@ -1301,6 +1314,9 @@ export const SignaturesTrackingView: React.FC = () => {
           try {
             await deleteSignatureOperation(opToDelete.id);
             setOpToDelete(null);
+            showSuccess('Registro eliminado correctamente.');
+          } catch (err) {
+            showError(formatToastError(err, 'No fue posible guardar los cambios.'));
           } finally {
             setDeletingOp(false);
           }

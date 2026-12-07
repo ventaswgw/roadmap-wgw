@@ -10,8 +10,10 @@ import {
   MailCheck,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 
 export const LoginView: React.FC = () => {
+  const { showSuccess, showError } = useToast();
   const {
     authError,
     clearAuthError,
@@ -37,8 +39,16 @@ export const LoginView: React.FC = () => {
     setInfoMessage(null);
     clearAuthError();
 
-    if (!email.trim() || !password) {
-      setLocalError('Ingresá tu correo electrónico y contraseña.');
+    if (!email.trim()) {
+      const msg = 'El campo Correo electrónico es obligatorio.';
+      setLocalError(msg);
+      showError(msg);
+      return;
+    }
+    if (!password) {
+      const msg = 'El campo Contraseña es obligatorio.';
+      setLocalError(msg);
+      showError(msg);
       return;
     }
 
@@ -46,7 +56,9 @@ export const LoginView: React.FC = () => {
     try {
       await loginWithEmail(email, password);
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : 'No se pudo iniciar sesión.');
+      const msg = err instanceof Error ? err.message : 'No se pudo iniciar sesión.';
+      setLocalError(msg);
+      showError(msg);
     } finally {
       setSubmitting(false);
     }
@@ -59,18 +71,23 @@ export const LoginView: React.FC = () => {
     clearAuthError();
 
     if (!email.trim()) {
-      setLocalError('Ingresá el correo electrónico asociado a tu usuario.');
+      const msg = 'El campo Correo electrónico es obligatorio.';
+      setLocalError(msg);
+      showError(msg);
       return;
     }
 
     setSubmitting(true);
     try {
       await requestPasswordReset(email);
-      setInfoMessage(
-        'Si el correo corresponde a una cuenta habilitada, recibirás un enlace para restablecer tu contraseña.'
-      );
+      const okMsg =
+        'Si el correo corresponde a una cuenta habilitada, recibirás un enlace para restablecer tu contraseña.';
+      setInfoMessage(okMsg);
+      showSuccess('Correo de recuperación enviado correctamente.');
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : 'No se pudo enviar el correo.');
+      const msg = err instanceof Error ? err.message : 'No se pudo enviar el correo.';
+      setLocalError(msg);
+      showError(msg);
     } finally {
       setSubmitting(false);
     }
@@ -85,20 +102,18 @@ export const LoginView: React.FC = () => {
       setInfoMessage(
         'Correo de verificación enviado. Revisá Recibidos y Spam (remitente noreply@gen-lang-client-0030463718.firebaseapp.com).'
       );
+      showSuccess('Correo de verificación enviado correctamente.');
     } catch (err) {
       const code =
         typeof err === 'object' && err !== null && 'code' in err
           ? String((err as { code?: string }).code)
           : '';
-      if (code === 'auth/too-many-requests') {
-        setLocalError(
-          'Firebase limitó temporalmente los envíos por demasiadas solicitudes. Esperá unos minutos o revisá Spam por el correo ya enviado.'
-        );
-      } else {
-        setLocalError(
-          'No se pudo enviar el correo de verificación en este momento. Intentá nuevamente en unos minutos.'
-        );
-      }
+      const msg =
+        code === 'auth/too-many-requests'
+          ? 'Firebase limitó temporalmente los envíos por demasiadas solicitudes. Esperá unos minutos o revisá Spam por el correo ya enviado.'
+          : 'No se pudo enviar el correo de verificación en este momento. Intentá nuevamente en unos minutos.';
+      setLocalError(msg);
+      showError(msg);
     } finally {
       setSubmitting(false);
     }
@@ -111,7 +126,10 @@ export const LoginView: React.FC = () => {
     try {
       const ok = await refreshVerificationStatus();
       if (!ok) {
-        setLocalError('Tu correo todavía figura sin verificar. Abrí el enlace enviado a tu casilla e intentá de nuevo.');
+        const msg =
+          'Tu correo todavía figura sin verificar. Abrí el enlace enviado a tu casilla e intentá de nuevo.';
+        setLocalError(msg);
+        showError(msg);
       }
     } finally {
       setSubmitting(false);
@@ -202,7 +220,7 @@ export const LoginView: React.FC = () => {
               </div>
             </div>
           ) : mode === 'login' ? (
-            <form onSubmit={handleLoginSubmit} className="space-y-4">
+            <form noValidate onSubmit={handleLoginSubmit} className="space-y-4">
               <div>
                 <h2 className="font-display text-sm font-semibold text-neutral-900">
                   Iniciar sesión
@@ -302,7 +320,7 @@ export const LoginView: React.FC = () => {
               </button>
             </form>
           ) : (
-            <form onSubmit={handleResetSubmit} className="space-y-4">
+            <form noValidate onSubmit={handleResetSubmit} className="space-y-4">
               <div>
                 <h2 className="font-display text-sm font-semibold text-neutral-900">
                   Recuperar contraseña

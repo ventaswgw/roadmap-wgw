@@ -10,10 +10,8 @@ import {
   setDoc,
 } from 'firebase/firestore';
 import {
-  AlertCircle,
   Bell,
   Check,
-  CheckCircle2,
   Clock,
   Code2,
   Copy,
@@ -26,6 +24,7 @@ import firebaseConfig from '../../firebase-applet-config.json';
 import gasDailyDigestTemplate from '../../scripts/google-apps-script-daily-digest.gs?raw';
 import { useAuth } from '../context/AuthContext';
 import { useRoadMap } from '../context/RoadMapContext';
+import { formatToastError, useToast } from '../context/ToastContext';
 import { BOOTSTRAP_ADMIN_EMAIL, db, handleFirestoreError, OperationType } from '../firebase';
 import { NotificationConfig, NotificationLog } from '../types/roadmap';
 import { formatShortDate } from '../utils/calculations';
@@ -43,6 +42,7 @@ const DEFAULT_CONFIG: Omit<NotificationConfig, 'updatedAt' | 'updatedByUid'> = {
 
 export const NotificationsSettingsView: React.FC = () => {
   const { userProfile, firebaseUser, isAdmin } = useAuth();
+  const { showSuccess, showError } = useToast();
   const { dataset } = useRoadMap();
 
   const [enabled, setEnabled] = useState(DEFAULT_CONFIG.enabled);
@@ -56,8 +56,6 @@ export const NotificationsSettingsView: React.FC = () => {
   const [showPreview, setShowPreview] = useState(true);
   const [copiedGas, setCopiedGas] = useState(false);
   const [showGasCode, setShowGasCode] = useState(false);
-  const [copyGasError, setCopyGasError] = useState('');
-  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -115,10 +113,13 @@ export const NotificationsSettingsView: React.FC = () => {
 
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
-    setFeedback(null);
     const cleanEmail = recipientEmail.trim();
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      setFeedback({ type: 'err', text: 'Ingresá un correo destinatario válido.' });
+    if (!cleanEmail || !/^\S+@\S+\.\S+$/.test(cleanEmail)) {
+      showError('Ingresá un correo destinatario válido.');
+      return;
+    }
+    if (!/^\d{2}:\d{2}$/.test(sendTime)) {
+      showError('Ingresá un horario válido.');
       return;
     }
 
@@ -135,28 +136,18 @@ export const NotificationsSettingsView: React.FC = () => {
         updatedAt: serverTimestamp(),
         updatedByUid: userProfile.uid,
       });
-      setFeedback({
-        type: 'ok',
-        text: 'Configuración de recordatorios diarios guardada en Firestore.',
-      });
+      showSuccess('Cambios guardados correctamente.');
     } catch (error) {
-      setFeedback({
-        type: 'err',
-        text:
-          error instanceof Error
-            ? `No se pudo guardar la configuración: ${error.message}`
-            : 'No se pudo guardar la configuración de notificaciones.',
-      });
+      showError(formatToastError(error, 'No fue posible guardar los cambios.'));
     } finally {
       setSavingConfig(false);
     }
   };
 
   const handleSendTestEmail = async () => {
-    setFeedback(null);
     const cleanEmail = recipientEmail.trim();
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      setFeedback({ type: 'err', text: 'Ingresá un correo destinatario válido antes de enviar.' });
+    if (!cleanEmail || !/^\S+@\S+\.\S+$/.test(cleanEmail)) {
+      showError('Ingresá un correo destinatario válido.');
       return;
     }
 
@@ -203,17 +194,12 @@ export const NotificationsSettingsView: React.FC = () => {
       });
 
       if (isOk) {
-        setFeedback({
-          type: 'ok',
-          text: `Correo de prueba enviado a ${cleanEmail} (${result.provider ?? 'SMTP/API'}).`,
-        });
+        showSuccess('Correo de prueba enviado correctamente.');
       } else {
-        setFeedback({
-          type: 'err',
-          text:
-            result.error ??
-            'El servidor de correo no pudo completar el envío. Revisá la configuración de RESEND_API_KEY o SMTP.',
-        });
+        showError(
+          result.error ??
+            'El servidor de correo no pudo completar el envío. Revisá la configuración de RESEND_API_KEY o SMTP.'
+        );
       }
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : 'Error de red al contactar el backend.';
@@ -230,7 +216,7 @@ export const NotificationsSettingsView: React.FC = () => {
         subject,
         errorMessage: errMsg.slice(0, 950),
       }).catch(() => undefined);
-      setFeedback({ type: 'err', text: errMsg });
+      showError(formatToastError(err, 'No fue posible enviar el correo de prueba.'));
     } finally {
       setSendingTest(false);
     }
@@ -273,24 +259,7 @@ export const NotificationsSettingsView: React.FC = () => {
           </div>
         </div>
 
-        {feedback && (
-          <div
-            className={`p-3 rounded-md border flex items-start gap-2 text-xs ${
-              feedback.type === 'ok'
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                : 'border-red-200 bg-red-50 text-red-800'
-            }`}
-          >
-            {feedback.type === 'ok' ? (
-              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-            ) : (
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-            )}
-            <span>{feedback.text}</span>
-          </div>
-        )}
-
-        <form onSubmit={handleSaveConfig} className="space-y-4 text-xs">
+        <form noValidate onSubmit={handleSaveConfig} className="space-y-4 text-xs">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div>
               <label className="block font-medium text-neutral-700 mb-1">
@@ -382,17 +351,22 @@ export const NotificationsSettingsView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
-                  const blob = new Blob([gasDailyDigestTemplate], {
-                    type: 'text/plain;charset=utf-8',
-                  });
-                  const url = URL.createObjectURL(blob);
-                  const link = document.createElement('a');
-                  link.href = url;
-                  link.download = 'wgw_resumen_diario.gs';
-                  document.body.appendChild(link);
-                  link.click();
-                  document.body.removeChild(link);
-                  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                  try {
+                    const blob = new Blob([gasDailyDigestTemplate], {
+                      type: 'text/plain;charset=utf-8',
+                    });
+                    const url = URL.createObjectURL(blob);
+                    const link = document.createElement('a');
+                    link.href = url;
+                    link.download = 'wgw_resumen_diario.gs';
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                    showSuccess('Archivo exportado correctamente.');
+                  } catch {
+                    showError('No fue posible generar el reporte.');
+                  }
                 }}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-neutral-200 hover:bg-neutral-100 text-neutral-900 font-medium rounded-md"
               >
@@ -402,7 +376,6 @@ export const NotificationsSettingsView: React.FC = () => {
               <button
                 type="button"
                 onClick={async () => {
-                  setCopyGasError('');
                   let copied = false;
                   try {
                     if (navigator.clipboard?.writeText) {
@@ -430,10 +403,11 @@ export const NotificationsSettingsView: React.FC = () => {
                   if (copied) {
                     setCopiedGas(true);
                     window.setTimeout(() => setCopiedGas(false), 3000);
+                    showSuccess('Script copiado al portapapeles correctamente.');
                   } else {
                     setShowGasCode(true);
-                    setCopyGasError(
-                      'El navegador bloqueó el portapapeles automático. Hacé clic en el cuadro de código de abajo, presioná Ctrl+A y luego Ctrl+C.'
+                    showError(
+                      'El navegador bloqueó el portapapeles. Copiá el código de abajo con Ctrl+A y Ctrl+C.'
                     );
                   }
                 }}
@@ -448,12 +422,6 @@ export const NotificationsSettingsView: React.FC = () => {
               </button>
             </div>
           </div>
-
-          {copyGasError && (
-            <div className="p-2.5 bg-amber-50 border border-amber-200 rounded text-amber-900 text-[11px]">
-              {copyGasError}
-            </div>
-          )}
 
           <p className="text-neutral-600">
             Para ejecutar el envío diario a las <span className="font-mono">09:00</span> (lun–vie, Buenos Aires) sin tarjeta ni plan Blaze: pegá el código completo del script en{' '}

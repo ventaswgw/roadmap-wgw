@@ -6,6 +6,7 @@ import {
   SIGNATURE_CHECKLIST_SECTIONS,
   TOTAL_SIGNATURE_CHECKLIST_ITEMS,
 } from '../data/signatureChecklistTemplate';
+import { formatToastError, isValidIsoDate, useToast } from '../context/ToastContext';
 import { SignatureDayChecklist, SignatureOperation } from '../types/roadmap';
 import { formatShortDate } from '../utils/calculations';
 
@@ -240,15 +241,14 @@ export const SignatureDayChecklistModal: React.FC<SignatureDayChecklistModalProp
   onClose,
   onSave,
 }) => {
+  const { showSuccess, showError } = useToast();
   const [draft, setDraft] = useState<SignatureDayChecklist>(() =>
     createInitialSignatureDayChecklist(operation)
   );
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
 
   useEffect(() => {
     setDraft(createInitialSignatureDayChecklist(operation));
-    setError('');
   }, [operation]);
 
   const progress = useMemo(() => {
@@ -304,14 +304,21 @@ export const SignatureDayChecklistModal: React.FC<SignatureDayChecklistModalProp
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canEdit) return;
-    setError('');
+    if (!canEdit) {
+      showError('No tenés permisos para realizar esta acción.');
+      return;
+    }
+    if (draft.reviewDate && !isValidIsoDate(draft.reviewDate)) {
+      showError('Ingresá una fecha válida.');
+      return;
+    }
     setSaving(true);
     try {
       await onSave(draft);
+      showSuccess('Cambios guardados correctamente.');
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo guardar el checklist de firma.');
+      showError(formatToastError(err, 'No fue posible guardar los cambios.'));
     } finally {
       setSaving(false);
     }
@@ -325,6 +332,7 @@ export const SignatureDayChecklistModal: React.FC<SignatureDayChecklistModalProp
       aria-labelledby="day-checklist-modal-title"
     >
       <form
+        noValidate
         onSubmit={handleSave}
         className="bg-white border border-neutral-200 rounded-lg w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden"
       >
@@ -353,7 +361,14 @@ export const SignatureDayChecklistModal: React.FC<SignatureDayChecklistModalProp
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => downloadPrintableChecklistHtml(operation, projectName, draft)}
+              onClick={() => {
+                try {
+                  downloadPrintableChecklistHtml(operation, projectName, draft);
+                  showSuccess('Archivo exportado correctamente.');
+                } catch {
+                  showError('No fue posible generar el reporte.');
+                }
+              }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-neutral-100 hover:bg-neutral-200 text-neutral-800 border border-neutral-200 rounded-md whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" />
@@ -401,12 +416,6 @@ export const SignatureDayChecklistModal: React.FC<SignatureDayChecklistModalProp
 
         {/* Cuerpo scrollable */}
         <div className="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
-          {error && (
-            <div className="p-3 bg-red-50 border border-red-200 rounded-md text-red-800">
-              {error}
-            </div>
-          )}
-
           {!canEdit && (
             <div className="p-3 bg-neutral-50 border border-neutral-200 rounded-md text-neutral-600">
               Modo solo lectura. Para completar o modificar este checklist necesitás perfil Colaborador o Administrador.
